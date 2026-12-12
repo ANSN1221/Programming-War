@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080d0c">
+  <meta name="description" content="比特牌局：计算机编程主题卡牌游戏的完整图标与液态玻璃界面视觉方案。">
+  <title>比特牌局 · 图标与界面视觉方案</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body data-current-screen="menu">
+  <a class="skip-link" href="#main-content">跳至主要内容</a>
+
+  <div class="atmosphere" aria-hidden="true">
+    <div class="orb orb-one"></div>
+    <div class="orb orb-two"></div>
+    <div class="code-rain">10110<br>00101<br>11001</div>
+    <div class="grid-plane"></div>
+  </div>
+
+  <!-- 统一图标母版：24 网格、圆角线帽、1.7 像素描边。 -->
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M8 4H4v16h4M16 4h4v16h-4M9 8v8M15 8v8M7 12h2M15 12h2"/></symbol>
+    <symbol id="i-function" viewBox="0 0 24 24"><path d="M14 4c-3 0-4 2-4.4 5L8.5 17c-.4 2-1.5 3-3.5 3M4 11h10M15 14l5 5M20 14l-5 5"/></symbol>
+    <symbol id="i-variable" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM8 8l4 4-4 4M13 16h4"/></symbol>
+    <symbol id="i-algorithm" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="5" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/><rect x="14" y="16" width="7" height="5" rx="1"/><path d="M12 8v4M6.5 16v-4h11v4"/></symbol>
+    <symbol id="i-error" viewBox="0 0 24 24"><path d="M8 8h8v9a4 4 0 0 1-8 0zM9 4l1 2M15 4l-1 2M4 10h4M16 10h4M4 15h4M16 15h4M10 12h.01M14 12h.01M10 15h4"/></symbol>
+    <symbol id="i-compiler" viewBox="0 0 24 24"><path d="M8 4H4v16h4M16 4h4v16h-4M10 8l5 4-5 4z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7h7l2-3h4l2 3h3v13H3zM7 11h10M7 15h6"/></symbol>
+    <symbol id="i-energy" viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 9-13h-6z"/></symbol>
+    <symbol id="i-memory" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    <symbol id="i-binary" viewBox="0 0 24 24"><rect x="3" y="4" width="6" height="7" rx="3"/><path d="M15 5v6M13 6l2-2M5 14v6M3 15l2-2"/><rect x="15" y="13" width="6" height="7" rx="3"/></symbol>
+    <symbol id="i-deck" viewBox="0 0 24 24"><rect x="6" y="5" width="13" height="16" rx="2"/><path d="m6 5-2 2v13M10 9h5M10 13h5M10 17h3"/></symbol>
+    <symbol id="i-discard" viewBox="0 0 24 24"><path d="m4 8 8-4 8 4-8 4zM5 12l7 4 7-4M5 16l7 4 7-4M9 8h6"/></symbol>
+    <symbol id="i-draw" viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="17" rx="2"/><path d="M8 7H4v14h11M12 8h4M12 12h4"/></symbol>
+    <symbol id="i-turn" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5 5 5 5 9s-5 4-5 9M17 3c0 5-5 5-5 9s5 4 5 9M9 17h6"/></symbol>
+    <symbol id="i-plan" viewBox="0 0 24 24"><path d="m5 3 13 9-7 1-3 7zM13 13l5 6M16 4l3-2M19 8h3"/></symbol>
+    <symbol id="i-execute" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 8l6 4-6 4z"/></symbol>
+    <symbol id="i-attack" viewBox="0 0 24 24"><path d="m14 4 6-2-2 6L8 18l-3 2-2-2 2-3zM12 6l6 6M4 4l5 5M3 8l5-5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-3 8-8 10-5-2-8-5-8-10V6zM8 12l3 3 5-6"/></symbol>
+    <symbol id="i-heal" viewBox="0 0 24 24"><path d="M12 21S3 16 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 7-9 12-9 12zM8 11h8M12 7v8"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><path d="M20 7h-6V1M4 17h6v6M20 7a8 8 0 0 0-14-2M4 17a8 8 0 0 0 14 2M6 5l-2 2-2-2M18 19l2-2 2 2"/></symbol>
+    <symbol id="i-debug" viewBox="0 0 24 24"><path d="m4 4 16 16M8 8h8v9a4 4 0 0 1-3 3.9M8 13v4a4 4 0 0 0 1 2.6M9 4l1 2M15 4l-1 2M16 10h4M16 15h4M4 15h4"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 10h4a6 6 0 0 0 6-2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h8M16 7h4M4 17h3M11 17h9M12 4v6M7 14v6"/></symbol>
+    <symbol id="i-victory" viewBox="0 0 24 24"><path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4M12 13v5M8 21h8M9 18h6"/></symbol>
+    <symbol id="i-defeat" viewBox="0 0 24 24"><path d="m5 4 14 16M19 4 5 20M3 3h4v4M21 21h-4v-4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7M8 12h12"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4zM16 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2 7 7 3-7 2-2 8-2-8-7-2 7-3z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="7" y="3" width="12" height="17" rx="2"/><path d="M7 7H4v14h10M11 8l4 3-4 3z"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12 15h5M3 7h18"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 18v3h16v-3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  </svg>
+
+  <main id="main-content">
+    <!-- 主菜单 -->
+    <section class="screen menu-screen is-active" id="screen-menu" aria-labelledby="menu-title">
+      <header class="topbar menu-topbar reveal-group">
+        <button class="brand" type="button" data-go="menu" aria-label="比特牌局主菜单">
+          <span class="brand-mark"><svg class="icon"><use href="#i-logo"/></svg></span>
+          <span class="brand-word">BIT DECK <b>比特牌局</b></span>
+        </button>
+        <div class="topbar-actions">
+          <span class="build-tag"><span class="status-dot"></span> BUILD 构建 1.4.0</span>
+          <button class="icon-button" type="button" data-open="assets" aria-label="打开图标与视觉规范" title="图标与视觉规范"><svg class="icon"><use href="#i-cards"/></svg></button>
+          <button class="icon-button" type="button" data-open="settings" aria-label="打开设置" title="设置"><svg class="icon"><use href="#i-settings"/></svg></button>
+        </div>
+      </header>
+
+      <div class="menu-layout">
+        <section class="menu-hero reveal-group">
+          <div class="eyebrow"><span class="tiny-brackets">{</span> 编程策略卡牌 <span class="tiny-brackets">}</span><span class="line"></span>第 04 赛季</div>
+          <h1 id="menu-title"><span class="title-brace">{</span><span>比特<br><em>牌局</em></span><span class="title-brace closing">}</span></h1>
+          <p class="hero-copy">把逻辑握在手里。<br>组合函数、算法与错误处理，打出你的最优解。</p>
+          <div class="hero-actions">
+            <button class="primary-button start-button" type="button" data-go="battle"><span class="button-icon"><svg class="icon"><use href="#i-play"/></svg></span><span>开始编译<small>ENTER THE RUN 开始对局</small></span><svg class="icon button-arrow"><use href="#i-chevron"/></svg></button>
+            <button class="secondary-button" type="button" data-open="assets"><svg class="icon"><use href="#i-cards"/></svg>查看图标系统</button>
+          </div>
+          <div class="save-status"><svg class="icon"><use href="#i-branch"/></svg><span>本地分支 <b>main 主分支</b></span><span class="save-dot"></span><span>存档已同步</span></div>
+        </section>
+
+        <section class="menu-visual reveal-group" aria-label="精选卡牌预览">
+          <div class="visual-index" aria-hidden="true">01 / 04</div>
+          <article class="hero-card hero-card-back back-one" aria-hidden="true"><span>let</span></article>
+          <article class="hero-card hero-card-back back-two" aria-hidden="true"><span>0101</span></article>
+          <article class="hero-card hero-card-main">
+            <div class="card-top"><span class="card-type"><svg class="icon"><use href="#i-function"/></svg>函数卡</span><span class="cost">3</span></div>
+            <div class="hero-card-art"><span class="art-brace">{</span><svg class="icon"><use href="#i-function"/></svg><span class="art-brace">}</span><i></i><b>ƒ(x)</b></div>
+            <div class="card-content"><span class="card-kicker">ATTACK 攻击 · 稀有</span><h2>递归打击</h2><p>造成 <strong>6</strong> 点伤害。每有一层<span class="keyword">循环</span>，伤害 +2。</p><code>return damage * depth;</code></div>
+            <div class="card-footer"><span>FN_004 函数编号</span><span>◆◆◇</span></div>
+          </article>
+          <div class="terminal-card glass-panel">
+            <div class="terminal-head"><span><i></i><i></i><i></i></span><b>TERMINAL 终端</b><svg class="icon"><use href="#i-terminal"/></svg></div>
+            <div class="terminal-body"><p><span>~</span> git checkout main <i>切换到主分支</i></p><p><span>~</span> compile deck --run <i>编译并运行牌组</i></p><p class="terminal-success">✓ 24 张卡牌编译完成<span class="cursor"></span></p></div>
+          </div>
+          <div class="binary-stamp" aria-hidden="true">01100010<br>01101001<br>01110100</div>
+        </section>
+      </div>
+
+      <footer class="menu-footer reveal-group">
+        <div><span class="footer-number">24</span><span>可用卡牌<small>FUNCTION 函数 / ALGO 算法</small></span></div>
+        <div><span class="footer-number">06</span><span>编程派系<small>BUILD 构建你的卡组</small></span></div>
+        <div class="menu-tip"><kbd>点击卡牌</kbd><span>查看详情与运行逻辑</span></div>
+      </footer>
+    </section>
+
+    <!-- 对战界面 -->
+    <section class="screen battle-screen" id="screen-battle" aria-labelledby="battle-title" hidden>
+      <h1 class="sr-only" id="battle-title">比特牌局对战界面</h1>
+      <header class="topbar battle-topbar">
+        <div class="battle-top-left"><button class="icon-button" type="button" data-go="menu" aria-label="返回主菜单" title="返回主菜单"><svg class="icon"><use href="#i-arrow-left"/></svg></button><span class="mini-brand"><svg class="icon"><use href="#i-logo"/></svg>比特牌局</span></div>
+        <ol class="phase-track" aria-label="回合阶段"><li class="done"><svg class="icon"><use href="#i-draw"/></svg><span>抽牌<small>DRAW 抽牌</small></span></li><li class="active"><svg class="icon"><use href="#i-plan"/></svg><span>编译<small>BUILD 编译</small></span></li><li><svg class="icon"><use href="#i-execute"/></svg><span>执行<small>RUN 执行</small></span></li></ol>
+        <div class="battle-top-right"><span class="round-pill">回合 <b id="round-number">04</b><span>/ 12</span></span><button class="icon-button" type="button" data-open="settings" aria-label="打开设置"><svg class="icon"><use href="#i-settings"/></svg></button></div>
+      </header>
+
+      <div class="battle-grid">
+        <aside class="battle-sidebar glass-panel" aria-label="牌库与资源">
+          <div class="panel-label">RESOURCES 资源</div>
+          <div class="energy-core"><svg class="icon"><use href="#i-energy"/></svg><div><strong id="energy-value">5</strong><span>/ 8 算力</span></div><small>每回合恢复</small></div>
+          <div class="resource-row"><svg class="icon"><use href="#i-memory"/></svg><span>内存</span><b>03</b><small>/ 06</small></div>
+          <div class="resource-row"><svg class="icon"><use href="#i-binary"/></svg><span>比特</span><b>110</b><small>₂ 二进制</small></div>
+          <div class="sidebar-divider"></div>
+          <button class="pile-button" type="button" data-toast="牌库剩余 17 张卡牌"><span class="pile-visual deck-visual"><i></i><i></i><svg class="icon"><use href="#i-deck"/></svg></span><span><b>牌库</b><small>DECK 牌库</small></span><strong>17</strong></button>
+          <button class="pile-button" type="button" data-toast="弃牌堆中有 6 张卡牌"><span class="pile-visual discard-visual"><svg class="icon"><use href="#i-discard"/></svg></span><span><b>弃牌堆</b><small>TRASH 弃牌堆</small></span><strong>06</strong></button>
+          <div class="sidebar-divider"></div>
+          <div class="mini-log-title"><svg class="icon"><use href="#i-branch"/></svg>版本状态</div>
+          <div class="version-chip"><span class="status-dot"></span>main 主分支 <b>稳定</b></div>
+          <div class="commit-id">#a4f09c <span>提交编号</span></div>
+        </aside>
+
+        <section class="battle-board" aria-label="对战牌桌">
+          <div class="board-grid" aria-hidden="true"></div>
+          <div class="opponent-zone">
+            <div class="combatant opponent glass-panel">
+              <div class="avatar opponent-avatar"><span>Ø</span><i class="online-dot"></i></div>
+              <div class="combatant-info"><div class="name-line"><b>NULL 空值_07</b><span>难度 · 硬核</span></div><div class="health-line"><span>完整性</span><div class="health-track"><i id="enemy-health-bar"></i></div><strong id="enemy-health">11</strong><span>/ 15</span></div><div class="binary-health" id="enemy-binary"><b>1</b><b>0</b><b>1</b><b>1</b></div></div>
+              <div class="combatant-effects"><span title="防火墙：抵挡 3 点伤害"><svg class="icon"><use href="#i-shield"/></svg>3</span><span title="循环：下一回合生效"><svg class="icon"><use href="#i-loop"/></svg>1</span></div>
+            </div>
+            <div class="enemy-hand" role="img" aria-label="对手有 4 张手牌"><i></i><i></i><i></i><i></i><span>04</span></div>
+          </div>
+
+          <div class="compile-zone">
+            <div class="zone-heading"><span><i></i>COMPILE QUEUE 编译队列</span><b id="queue-count">3 / 5</b></div>
+            <div class="compile-flow" id="compile-flow">
+              <article class="queued-card function queued-one" data-queue="0"><span class="queue-index">01</span><svg class="icon"><use href="#i-function"/></svg><b>递归打击</b><small>ƒ 6 伤害</small><i class="resolve-flash"></i></article>
+              <span class="flow-arrow"><svg class="icon"><use href="#i-chevron"/></svg></span>
+              <article class="queued-card algorithm queued-two" data-queue="1"><span class="queue-index">02</span><svg class="icon"><use href="#i-algorithm"/></svg><b>快速排序</b><small>→ 连续执行</small><i class="resolve-flash"></i></article>
+              <span class="flow-arrow"><svg class="icon"><use href="#i-chevron"/></svg></span>
+              <article class="queued-card error queued-three" data-queue="2"><span class="queue-index">03</span><svg class="icon"><use href="#i-error"/></svg><b>异常注入</b><small>! 漏洞 2 回合</small><i class="resolve-flash"></i></article>
+              <span class="flow-arrow empty-arrow"><svg class="icon"><use href="#i-chevron"/></svg></span>
+              <button class="queue-empty" type="button" id="queue-empty" aria-label="从手牌选择卡牌加入队列"><svg class="icon"><use href="#i-function"/></svg><span>空槽位</span></button>
+            </div>
+            <div class="execution-status"><span class="pulse-ring"><svg class="icon"><use href="#i-clock"/></svg></span><div><b id="turn-status">等待编译指令</b><small id="turn-substatus">选择手牌查看详情，或直接执行当前队列</small></div><span class="timer">00:<b id="timer-value">28</b></span></div>
+          </div>
+
+          <div class="player-zone">
+            <div class="combatant player glass-panel">
+              <div class="avatar player-avatar"><span>{安}</span><i class="online-dot"></i></div>
+              <div class="combatant-info"><div class="name-line"><b>安先生</b><span>ROOT 根用户</span></div><div class="health-line"><span>完整性</span><div class="health-track"><i class="player-health-bar"></i></div><strong>13</strong><span>/ 15</span></div><div class="binary-health"><b>1</b><b>1</b><b>0</b><b>1</b></div></div>
+              <div class="combatant-effects"><span title="护盾：抵挡 2 点伤害"><svg class="icon"><use href="#i-shield"/></svg>2</span></div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="battle-log glass-panel" aria-label="战斗终端日志">
+          <div class="terminal-head"><span><i></i><i></i><i></i></span><b>RUNTIME 运行日志</b><svg class="icon"><use href="#i-terminal"/></svg></div>
+          <div class="log-stream" id="log-stream">
+            <p class="log-dim"><span>04:01</span> 初始化回合…</p>
+            <p><span>04:02</span> <i class="log-green">+ 3 算力已恢复</i></p>
+            <p><span>04:03</span> 抽取 3 张卡牌</p>
+            <p class="log-code"><span>04:04</span> queue.push(<b>ƒ</b>)</p>
+            <p><span>04:05</span> 递归打击已入队</p>
+            <p class="log-code"><span>04:06</span> queue.push(<b>→</b>)</p>
+            <p><span>04:07</span> 快速排序已入队</p>
+            <p class="log-warning"><span>04:08</span> ! 检测到异常注入</p>
+            <p class="log-dim"><span>04:09</span> 等待玩家指令<span class="cursor"></span></p>
+          </div>
+          <div class="log-footer"><span class="status-dot"></span>NO ERRORS 无错误 <b>60 FPS 帧率</b></div>
+        </aside>
+      </div>
+
+      <section class="hand-dock glass-panel" aria-labelledby="hand-title">
+        <div class="hand-meta"><div><span class="panel-label">HAND 手牌</span><h2 id="hand-title">等待指令<span>_</span></h2></div><span class="hand-count"><b id="hand-count">5</b> / 8</span></div>
+        <div class="hand-cards" id="hand-cards">
+          <article class="game-card card-function" aria-label="查看递归打击卡牌详情" data-card="recursion" data-cost-value="3"><div class="card-top"><span class="card-type"><svg class="icon"><use href="#i-function"/></svg>函数</span><span class="cost">3</span></div><div class="game-card-art"><svg class="icon"><use href="#i-function"/></svg><code>ƒ(x)</code><span class="art-lines"></span></div><div class="game-card-body"><span class="rarity">稀有 · 攻击</span><h3>递归打击</h3><p>造成 <strong>6</strong> 点伤害。每层循环 +2。</p></div><div class="game-card-footer"><span>FN_004</span><span>◆◆◇</span></div></article>
+          <article class="game-card card-algorithm" aria-label="查看防御协议卡牌详情" data-card="defense" data-cost-value="2"><div class="card-top"><span class="card-type"><svg class="icon"><use href="#i-algorithm"/></svg>算法</span><span class="cost">2</span></div><div class="game-card-art"><svg class="icon"><use href="#i-shield"/></svg><code>if (hit)</code><span class="art-lines"></span></div><div class="game-card-body"><span class="rarity">普通 · 防御</span><h3>防御协议</h3><p>获得 <strong>5</strong> 点护盾，持续 1 回合。</p></div><div class="game-card-footer"><span>AL_012</span><span>◆◇◇</span></div></article>
+          <article class="game-card card-variable" aria-label="查看变量注入卡牌详情" data-card="variable" data-cost-value="1"><div class="card-top"><span class="card-type"><svg class="icon"><use href="#i-variable"/></svg>变量</span><span class="cost">1</span></div><div class="game-card-art"><svg class="icon"><use href="#i-variable"/></svg><code>let x = 1</code><span class="art-lines"></span></div><div class="game-card-body"><span class="rarity">普通 · 增益</span><h3>变量注入</h3><p>下一张函数卡消耗 <strong>-1</strong>。</p></div><div class="game-card-footer"><span>VAR_001</span><span>◆◇◇</span></div></article>
+          <article class="game-card card-error" aria-label="查看异常捕获卡牌详情" data-card="exception" data-cost-value="2"><div class="card-top"><span class="card-type"><svg class="icon"><use href="#i-error"/></svg>错误</span><span class="cost">2</span></div><div class="game-card-art"><svg class="icon"><use href="#i-error"/></svg><code>try { catch }</code><span class="art-lines"></span></div><div class="game-card-body"><span class="rarity">稀有 · 控制</span><h3>异常捕获</h3><p>抵消下一次错误，并抽 <strong>1</strong> 张牌。</p></div><div class="game-card-footer"><span>ERR_404</span><span>◆◆◇</span></div></article>
+          <article class="game-card card-branch" aria-label="查看版本分支卡牌详情" data-card="branch" data-cost-value="2"><div class="card-top"><span class="card-type"><svg class="icon"><use href="#i-branch"/></svg>版本</span><span class="cost">2</span></div><div class="game-card-art"><svg class="icon"><use href="#i-branch"/></svg><code>git branch</code><span class="art-lines"></span></div><div class="game-card-body"><span class="rarity">史诗 · 技能</span><h3>版本分支</h3><p>复制队列中的上一张卡牌。</p></div><div class="game-card-footer"><span>GIT_007</span><span>◆◆◆</span></div></article>
+        </div>
+        <div class="turn-actions"><div class="shortcut-hint"><kbd>空格</kbd><span>结束编译</span></div><button class="execute-button" id="execute-button" type="button"><span class="execute-icon"><svg class="icon"><use href="#i-execute"/></svg></span><span><b>执行队列</b><small>COMPILE &amp; RUN 编译并运行</small></span><svg class="icon button-arrow"><use href="#i-chevron"/></svg></button></div>
+      </section>
+    </section>
+
+    <!-- 胜负结算 -->
+    <section class="screen result-screen" id="screen-result" aria-labelledby="result-title" hidden>
+      <header class="topbar"><button class="brand" type="button" data-go="menu"><span class="brand-mark"><svg class="icon"><use href="#i-logo"/></svg></span><span class="brand-word">BIT DECK <b>比特牌局</b></span></button><div class="result-preview"><span>结算预览</span><button class="active" type="button" data-result="win">胜利</button><button type="button" data-result="lose">失败</button></div></header>
+      <div class="result-code-bg" aria-hidden="true" id="result-code-bg">0</div>
+      <div class="result-layout">
+        <section class="result-hero reveal-group">
+          <div class="result-emblem" id="result-emblem"><span>{</span><svg class="icon"><use id="result-icon-use" href="#i-victory"/></svg><span>}</span><i></i></div>
+          <div class="eyebrow" id="result-overline">PROCESS EXIT 进程退出 · CODE 代码 0</div>
+          <h1 id="result-title">编译成功<span>胜利</span></h1>
+          <p id="result-description">对手进程已安全终止。你的算法经住了运行时的考验。</p>
+          <div class="result-actions"><button class="primary-button" type="button" data-go="battle"><svg class="icon"><use href="#i-loop"/></svg>再次运行</button><button class="secondary-button" type="button" data-go="menu">返回主菜单</button></div>
+        </section>
+        <section class="result-panel glass-panel reveal-group" aria-label="对局统计">
+          <div class="result-panel-head"><div><span>RUN REPORT 运行报告</span><h2>#0042 <small>对局编号</small></h2></div><span class="rank-badge" id="rank-badge">S</span></div>
+          <div class="stats-grid"><div><svg class="icon"><use href="#i-turn"/></svg><span>经过回合</span><strong id="stat-rounds">08</strong><small>ROUND 回合</small></div><div><svg class="icon"><use href="#i-attack"/></svg><span>造成伤害</span><strong id="stat-damage">42</strong><small>DAMAGE 伤害</small></div><div><svg class="icon"><use href="#i-cards"/></svg><span>使用卡牌</span><strong id="stat-cards">17</strong><small>CARDS 卡牌</small></div><div><svg class="icon"><use href="#i-loop"/></svg><span>最高连击</span><strong id="stat-combo">05</strong><small>COMBO 连击</small></div></div>
+          <div class="reward-box" id="reward-box"><span class="reward-icon"><svg class="icon"><use href="#i-spark"/></svg></span><div><small>NEW CARD UNLOCKED 新卡牌解锁</small><b>版本回滚</b><code>git reset --hard HEAD~1</code></div><span class="reward-rarity">史诗</span></div>
+          <div class="xp-row"><span>ROOT 根用户 · 等级 12</span><b id="xp-value">+ 240 XP 经验</b><div><i id="xp-bar"></i></div><small>2,480 / 3,000</small></div>
+        </section>
+      </div>
+      <footer class="result-footer"><span><svg class="icon"><use href="#i-branch"/></svg>main 主分支 · 对局记录已提交</span><code>commit a4f09c</code></footer>
+    </section>
+  </main>
+
+  <!-- 卡牌详情 -->
+  <dialog class="modal card-detail-modal" id="card-detail-dialog" aria-labelledby="detail-title">
+    <button class="modal-close icon-button" type="button" data-close aria-label="关闭卡牌详情"><svg class="icon"><use href="#i-close"/></svg></button>
+    <div class="detail-layout"><div class="detail-card-stage"><div class="detail-card" id="detail-card"></div><span class="detail-stage-label">CARD INSPECTOR 卡牌检视器</span></div><div class="detail-info"><div class="eyebrow" id="detail-type">FUNCTION 函数卡</div><h2 id="detail-title">递归打击</h2><p class="detail-description" id="detail-description"></p><div class="code-block"><div><span>LOGIC 运行逻辑</span><b>JavaScript 脚本</b></div><pre><code id="detail-code"></code></pre></div><dl class="detail-stats"><div><dt>算力消耗</dt><dd id="detail-cost">3</dd></div><div><dt>稀有度</dt><dd id="detail-rarity">稀有</dd></div><div><dt>卡牌编号</dt><dd id="detail-id">FN_004</dd></div></dl><blockquote id="detail-flavor"></blockquote><button class="primary-button detail-queue-button" id="add-to-queue" type="button"><svg class="icon"><use href="#i-execute"/></svg>加入编译队列<small id="detail-queue-cost">消耗 3 点算力</small></button></div></div>
+  </dialog>
+
+  <!-- 设置入口 -->
+  <dialog class="modal settings-modal" id="settings-dialog" aria-labelledby="settings-title">
+    <div class="modal-heading"><div><span class="eyebrow">SYSTEM 系统</span><h2 id="settings-title">设置</h2></div><button class="icon-button" type="button" data-close aria-label="关闭设置"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div class="setting-group"><h3>声音与反馈</h3><div class="range-setting"><label for="volume-range"><svg class="icon"><use href="#i-sound"/></svg>主音量</label><input type="range" min="0" max="100" value="72" id="volume-range"><output for="volume-range" id="volume-output">72%</output></div><div class="toggle-setting"><span><b>界面音效</b><small>按钮、抽牌与编译反馈</small></span><button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="界面音效"><i></i></button></div><div class="toggle-setting"><span><b>卡牌震动</b><small>出牌时的轻微视觉震动</small></span><button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="卡牌震动"><i></i></button></div></div>
+    <div class="setting-group"><h3>视觉</h3><div class="range-setting"><label for="blur-range"><svg class="icon"><use href="#i-spark"/></svg>玻璃强度</label><input type="range" min="4" max="32" value="20" id="blur-range"><output for="blur-range" id="blur-output">20</output></div><div class="toggle-setting"><span><b>背景动态</b><small>关闭后停止光团与卡牌的漂浮</small></span><button class="switch is-on" id="motion-switch" type="button" role="switch" aria-checked="true" aria-label="背景动态"><i></i></button></div></div>
+    <button class="primary-button settings-done" type="button" data-close>保存并返回</button>
+  </dialog>
+
+  <!-- 图标库与视觉规范 -->
+  <dialog class="modal assets-modal" id="assets-dialog" aria-labelledby="assets-title">
+    <div class="assets-header"><div><span class="eyebrow">DESIGN SYSTEM 设计系统 · V1.0 版本</span><h2 id="assets-title">图标与视觉规范</h2><p>同源括号骨架、24 像素网格、圆角线帽。缩小仍可辨，放大保留代码细节。</p></div><div class="assets-header-actions"><button class="secondary-button" id="export-all" type="button"><svg class="icon"><use href="#i-download"/></svg>导出全部 SVG 矢量</button><button class="icon-button" type="button" data-close aria-label="关闭图标库"><svg class="icon"><use href="#i-close"/></svg></button></div></div>
+    <section class="token-strip" aria-label="视觉设计令牌"><div class="type-token"><span>展示与代码字体</span><b>Chakra Petch 恰卡拉</b><code>JetBrains Mono 等宽字体</code></div><div class="color-token"><span><i style="--swatch:#78f7c5"></i>编译青</span><code>#78F7C5</code></div><div class="color-token"><span><i style="--swatch:#ffbd69"></i>变量橙</span><code>#FFBD69</code></div><div class="color-token"><span><i style="--swatch:#ff7185"></i>错误红</span><code>#FF7185</code></div><div class="grid-token"><b>24 × 24</b><span>图标网格</span></div><div class="grid-token"><b>1.7 PX 像素</b><span>统一描边</span></div></section>
+    <div class="icon-filter" role="group" aria-label="筛选图标类别"><button class="active" type="button" data-filter="all">全部 <span>34</span></button><button type="button" data-filter="card">卡牌类型</button><button type="button" data-filter="resource">能量与牌堆</button><button type="button" data-filter="turn">回合状态</button><button type="button" data-filter="skill">技能效果</button><button type="button" data-filter="system">系统入口</button><button type="button" data-filter="result">胜负提示</button></div>
+    <div class="icon-grid" id="icon-grid"></div>
+    <footer class="assets-footer" aria-label="图标库使用说明"><span><svg class="icon"><use href="#i-info"/></svg>点击任意图标可单独下载。所有状态均同时依赖形状与文字，不只依赖颜色。</span><b>LIQUID GLASS 液态玻璃 / DARK TERMINAL 深色终端</b></footer>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"><svg class="icon"><use href="#i-info"/></svg><span></span></div>
+
+  <!-- 按约定置于文件末尾的中英对照表。 -->
+  <footer class="prototype-footer" aria-label="原型中英对照表"><details><summary>中英对照表</summary><div class="glossary glass-panel"><h2>中英对照表</h2><dl><div><dt>BIT DECK</dt><dd>比特牌局</dd></div><div><dt>BUILD</dt><dd>构建 / 编译</dd></div><div><dt>RUN</dt><dd>运行</dd></div><div><dt>FUNCTION</dt><dd>函数</dd></div><div><dt>ALGORITHM</dt><dd>算法</dd></div><div><dt>VARIABLE</dt><dd>变量</dd></div><div><dt>COMPILER</dt><dd>编译器</dd></div><div><dt>TERMINAL</dt><dd>终端</dd></div><div><dt>BINARY</dt><dd>二进制</dd></div><div><dt>VERSION CONTROL</dt><dd>版本控制</dd></div><div><dt>DECK / TRASH</dt><dd>牌库 / 弃牌堆</dd></div><div><dt>DAMAGE / COMBO</dt><dd>伤害 / 连击</dd></div><div><dt>SVG / HTML / CSS</dt><dd>矢量图 / 页面结构 / 页面样式</dd></div><div><dt>JavaScript</dt><dd>网页交互脚本</dd></div><div><dt>ROOT / MAIN</dt><dd>根用户 / 主分支</dd></div></dl></div></details></footer>
+</body>
+</html>
