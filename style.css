@@ -725,6 +725,147 @@ body {
 .overlay-emoji { font-size: 70px; }
 .overlay-title { font-size: 34px; font-weight: 800; margin: 12px 0; }
 .overlay-sub { color:#94a3b8; margin-bottom: 24px; font-size: 16px; }
+.overlay-stat { color:#7dd3fc; font-size: 14px; margin: -14px 0 20px; }
+.overlay-stat b { color:#fbbf24; }
+.overlay-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+/* ===== 对局记录 ===== */
+#logPanel {
+  position: absolute;
+  inset: 0;
+  z-index: 26;                 /* 高于结束遮罩，结束后也能从遮罩上打开 */
+  border-radius: 18px;
+  background: rgba(4,10,18,.93);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+#logPanel.hidden { display: none; }
+
+.log-inner {
+  position: relative;
+  width: 100%;
+  max-width: 760px;
+  min-height: 62%;             /* 内容少时也撑开，避免面板缩成一条 */
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(165deg, rgba(30,41,59,.95), rgba(15,23,42,.98));
+  border: 2px solid #475569;
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.65);
+  animation: guideIn .3s ease-out;
+}
+
+.log-title {
+  font-size: 17px;
+  font-weight: 900;
+  color: #fbbf24;
+  padding-bottom: 9px;
+  margin-bottom: 9px;
+  border-bottom: 1px dashed #334155;
+}
+
+.log-tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+.log-tab {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1.5px solid #334155;
+  background: #16202f;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: all .15s;
+}
+.log-tab.on { background: rgba(251,191,36,.16); border-color: #fbbf24; color: #fde68a; }
+
+.log-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  font-size: 12.5px;
+}
+.log-body::-webkit-scrollbar { width: 8px; }
+.log-body::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+.log-sum {
+  font-size: 12px;
+  color: #7dd3fc;
+  background: rgba(56,189,248,.1);
+  border: 1px solid rgba(56,189,248,.35);
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+}
+
+.log-round {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #64748b;
+  letter-spacing: .5px;
+  margin: 10px 0 5px;
+  padding-left: 2px;
+}
+
+.log-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(15,23,42,.6);
+  border-left: 2.5px solid #334155;
+  margin-bottom: 4px;
+}
+.log-row.attack { border-left-color: #ef4444; }
+.log-row.self   { border-left-color: #22c55e; }
+.log-row.death  { border-left-color: #7f1d1d; background: rgba(127,29,29,.18); }
+
+.log-emoji { font-size: 14px; line-height: 1; }
+.log-who { color: #cbd5e1; font-weight: 700; }
+.log-arrow { color: #fbbf24; font-size: 12px; }
+.log-eff { color: #7dd3fc; margin-left: auto; text-align: right; }
+
+.log-empty { color: #64748b; text-align: center; padding: 24px 10px; line-height: 1.7; }
+
+/* 历史战绩条目 */
+.rec-item {
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: rgba(15,23,42,.55);
+}
+.rec-item.win  { border-color: rgba(251,191,36,.45); }
+.rec-item.lose { border-color: rgba(100,116,139,.4); }
+
+.rec-head { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.rec-flag { font-size: 12px; font-weight: 800; padding: 1px 8px; border-radius: 999px; }
+.rec-flag.win  { background: rgba(251,191,36,.18); color: #fde68a; }
+.rec-flag.lose { background: rgba(148,163,184,.16); color: #cbd5e1; }
+.rec-rounds { color: #e2e8f0; font-size: 12.5px; font-weight: 700; }
+.rec-date { margin-left: auto; color: #64748b; font-size: 11px; }
+
+.rec-stat { color: #94a3b8; font-size: 11.5px; margin-top: 4px; }
+.rec-players { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.rec-p {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(30,41,59,.9);
+  border: 1px solid #334155;
+  color: #cbd5e1;
+}
+.rec-p.dead { opacity: .5; text-decoration: line-through; }
+.rec-detail { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #334155; }
 
 /* ===== 响应式 =====
    三档：宽裕 / 中等 / 紧凑。
@@ -848,6 +989,15 @@ body {
 
   #guide { padding: 8px; }
   .guide-inner { padding: 10px 12px; border-radius: 13px; }
+
+  /* 记录面板在小屏收窄，效果文案独占一行 */
+  #logPanel { padding: 8px; }
+  .log-inner { padding: 10px 11px; border-radius: 13px; }
+  .log-title { font-size: 14px; }
+  .log-tab { font-size: 12px; padding: 5px 12px; }
+  .log-body { font-size: 11.5px; }
+  .log-eff { margin-left: 0; width: 100%; text-align: left; }
+  .rec-date { display: none; }
 }
 
 /* —— 手机竖屏（窄于 470）：上下座位改成横排，避开左右两栏 —— */

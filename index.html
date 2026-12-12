@@ -117,7 +117,24 @@
       <div class="overlay-emoji">🏆</div>
       <div class="overlay-title">游戏结束</div>
       <div class="overlay-sub"></div>
-      <button class="btn primary" id="restartBtn">再来一局</button>
+      <div class="overlay-stat" id="overlayStat"></div>
+      <div class="overlay-actions">
+        <button class="btn primary" id="restartBtn">再来一局</button>
+        <button class="btn" id="overlayLogBtn">查看记录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 对局记录（本局事件流 + 历史战绩） -->
+  <div id="logPanel" class="hidden">
+    <div class="log-inner">
+      <button class="guide-close" id="logClose" aria-label="关闭记录">✕</button>
+      <div class="log-title">📜 对局记录</div>
+      <div class="log-tabs">
+        <button class="log-tab on" data-tab="current">本局</button>
+        <button class="log-tab" data-tab="history">历史战绩</button>
+      </div>
+      <div class="log-body" id="logBody"></div>
     </div>
   </div>
 </div>
@@ -142,6 +159,7 @@
   <button class="btn" id="skipBtn" disabled>立即结算</button>
   <div class="btn-group">
     <button class="btn icon-btn" id="speedBtn" hidden>⏩ 加速</button>
+    <button class="btn icon-btn" id="logBtn" title="对局记录" aria-label="对局记录">📜</button>
     <button class="btn icon-btn" id="helpBtn" title="查看规则" aria-label="查看规则">?</button>
     <button class="btn icon-btn" id="soundBtn" title="音效开关" aria-label="音效开关">🔊</button>
   </div>

@@ -58,6 +58,12 @@ let epoch = 0;
 /* 新手说明是否处于展开状态（展开时暂停倒计时） */
 let guideOpen = false;
 
+/* 对局记录面板是否打开（同样会暂停倒计时） */
+let logOpen = false;
+
+/* 任一覆盖层打开时，牌面操作全部冻结 */
+function uiBlocked() { return guideOpen || logOpen; }
+
 /* 记录已播放过“插入动画”的卡牌 uid */
 const animatedUids = new Set();
 
@@ -405,8 +411,16 @@ const state = {
   previewQueue: [],
   currentExec: null,
   lastEffect: null,
-  hoarderId: null
+  hoarderId: null,
+  /* 本局事件流：每张牌结算与每次淘汰都记一条，供「对局记录」回看 */
+  log: [],
+  /* 本局统计：出牌数、造成与承受的比特损失、击杀数 */
+  stat: null
 };
+
+/* 历史战绩存放键与保留局数 */
+const RECORD_KEY = 'bw_records';
+const RECORD_LIMIT = 10;
 
 /* 音效开关，记忆在本地 */
 let sfxOn = (localStorage.getItem('bw_sfx') !== '0');
@@ -446,6 +460,8 @@ function initGame() {
   state.previewQueue = [];
   state.currentExec = null;
   state.lastEffect = null;
+  state.log = [];
+  state.stat = { played: 0, dealt: 0, taken: 0, kills: 0 };
 }
 
 function randomCardKey() {
@@ -621,7 +637,7 @@ function aiInsert(p) {
 }
 
 function humanInsert() {
-  if (state.phase !== 'plan' || guideOpen || state.selectedCardIdx === null) return;
+  if (state.phase !== 'plan' || uiBlocked() || state.selectedCardIdx === null) return;
   const me = state.players[0];
   if (!me.alive) return;
   if (me.playArea.length >= MAX_PLAY) return;
@@ -633,7 +649,7 @@ function humanInsert() {
 }
 
 function recallCard(uid) {
-  if (state.phase !== 'plan' || guideOpen) return;
+  if (state.phase !== 'plan' || uiBlocked()) return;
   const me = state.players[0];
   if (!me || !me.alive) return;
   const idx = me.playArea.findIndex(it => it.uid === uid);
@@ -647,7 +663,7 @@ function recallCard(uid) {
 }
 
 function toggleSelect(idx) {
-  if (state.phase !== 'plan' || guideOpen) return;
+  if (state.phase !== 'plan' || uiBlocked()) return;
   const me = state.players[0];
   if (!me.alive || me.playArea.length >= MAX_PLAY) return;
   state.selectedCardIdx = (state.selectedCardIdx === idx) ? null : idx;
@@ -657,7 +673,7 @@ function toggleSelect(idx) {
 
 /* 调整出牌顺序：dir = -1 左移（更早结算），+1 右移 */
 function movePlayItem(uid, dir) {
-  if (state.phase !== 'plan' || guideOpen) return;
+  if (state.phase !== 'plan' || uiBlocked()) return;
   const me = state.players[0];
   if (!me || !me.alive) return;
   const arr = me.playArea;
@@ -674,6 +690,10 @@ function movePlayItem(uid, dir) {
    ========================================================= */
 function openGuide() {
   if (guideOpen) return;
+  /* 两个覆盖层互斥，同时开会互相遮挡 */
+  logOpen = false;
+  const lp = $('logPanel');
+  if (lp) lp.classList.add('hidden');
   guideOpen = true;
   if (state.phase === 'plan') clearInterval(timerId);
   SFX.click();
@@ -736,7 +756,10 @@ async function beginResolve() {
     SFX.reveal();
     await sleep(TIMING.reveal);
 
+    const hpBefore = state.players.map(p => hpOf(p));
     const info = applyCard(item.ownerId, item.card);
+    const hpAfter = state.players.map(p => hpOf(p));
+    logPlay(item, info, hpBefore, hpAfter);
     state.currentExec.targetId = info.targetId;
     state.lastEffect = info.effect;
     render();
@@ -882,10 +905,202 @@ function prevAlive(id) {
   return null;
 }
 
+/* =========================================================
+   对局记录与历史战绩
+   ========================================================= */
+function logPlay(item, info, before, after) {
+  const t = CARD_TYPES[item.card];
+  const owner = state.players[item.ownerId];
+  const target = (info.targetId != null) ? state.players[info.targetId] : null;
+  const attack = isAttackCard(item.card);
+
+  state.log.push({
+    round: state.round,
+    kind: attack ? 'attack' : 'self',
+    emoji: t.emoji,
+    label: t.name,
+    ownerEmoji: owner ? owner.emoji : '',
+    ownerName: owner ? owner.name : '',
+    targetEmoji: target ? target.emoji : '',
+    targetName: target ? target.name : '',
+    effect: info.effect,
+    delta: after.map((v, i) => v - before[i])
+  });
+
+  /* 统计只认玩家本人的战绩 */
+  if (item.ownerId === 0) {
+    state.stat.played++;
+    if (attack && target && target.id !== 0) {
+      state.stat.dealt += Math.max(0, before[target.id] - after[target.id]);
+    }
+    const kills = after.filter((v, i) => v === 0 && before[i] > 0 && i !== 0).length;
+    state.stat.kills += kills;
+  }
+  state.stat.taken += Math.max(0, before[0] - after[0]);
+}
+
+function saveRecord(win) {
+  const rec = {
+    ts: Date.now(),
+    win,
+    rounds: state.round,
+    played: state.stat.played,
+    dealt: state.stat.dealt,
+    taken: state.stat.taken,
+    kills: state.stat.kills,
+    players: state.players.map(p => ({
+      name: p.name, emoji: p.emoji, alive: p.alive, final: bitsStr(p), isHuman: p.isHuman
+    })),
+    log: state.log.slice()
+  };
+
+  let list = loadRecords();
+  list.unshift(rec);
+  if (list.length > RECORD_LIMIT) list.length = RECORD_LIMIT;
+  try {
+    localStorage.setItem(RECORD_KEY, JSON.stringify(list));
+  } catch (e) {
+    /* 本地存储写满时静默放弃，不影响游戏 */
+  }
+}
+
+function loadRecords() {
+  try {
+    return JSON.parse(localStorage.getItem(RECORD_KEY)) || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+/* =========================================================
+   记录面板：本局 / 战绩 两个页签
+   ========================================================= */
+let logTab = 'current';
+let logRecIdx = -1;
+
+function openLog(tab) {
+  if (tab) logTab = tab;
+  /* 与规则说明互斥 */
+  guideOpen = false;
+  const gp = $('guide');
+  if (gp) gp.classList.add('hidden');
+  logOpen = true;
+  if (state.phase === 'plan') clearInterval(timerId);
+  SFX.click();
+  renderLog();
+  render();
+}
+
+function closeLog() {
+  if (!logOpen) return;
+  logOpen = false;
+  $('logPanel').classList.add('hidden');
+  SFX.click();
+  render();
+  if (state.phase === 'plan' && state.timeLeft > 0) startTimer(state.timeLeft, true);
+}
+
+function fmtTime(ts) {
+  const d = new Date(ts);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/* 把一局的日志渲染成按回合分组的行 */
+function logRowsHtml(log) {
+  if (!log || !log.length) {
+    return '<div class="log-empty">这一局还没有结算记录</div>';
+  }
+  const out = [];
+  let lastRound = -1;
+  for (const e of log) {
+    if (e.round !== lastRound) {
+      lastRound = e.round;
+      out.push(`<div class="log-round">第 ${e.round} 回合</div>`);
+    }
+    if (e.kind === 'death') {
+      out.push(`<div class="log-row death">
+        <span class="log-emoji">💀</span>
+        <span class="log-main">${e.effect}</span>
+      </div>`);
+      continue;
+    }
+    const who = `${e.ownerEmoji} ${e.ownerName}`;
+    const to = e.targetName ? `<span class="log-arrow">➜</span><span class="log-who">${e.targetEmoji} ${e.targetName}</span>` : '';
+    out.push(`<div class="log-row ${e.kind}">
+      <span class="log-emoji">${e.emoji}</span>
+      <span class="log-who">${who}</span>
+      ${to}
+      <span class="log-eff">${e.effect}</span>
+    </div>`);
+  }
+  return out.join('');
+}
+
+function renderLog() {
+  const panel = $('logPanel');
+  if (!panel) return;
+  panel.classList.remove('hidden');
+
+  panel.querySelectorAll('.log-tab').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.tab === logTab);
+  });
+
+  const body = $('logBody');
+
+  if (logTab === 'current') {
+    const head = state.log.length
+      ? `<div class="log-sum">出牌 ${state.stat.played} · 输出 ${state.stat.dealt} · 承伤 ${state.stat.taken} · 击杀 ${state.stat.kills}</div>`
+      : '';
+    body.innerHTML = head + logRowsHtml(state.log);
+    return;
+  }
+
+  const list = loadRecords();
+  if (!list.length) {
+    body.innerHTML = '<div class="log-empty">还没有打完的对局。打完一局后，这里会留下战绩。</div>';
+    return;
+  }
+
+  const items = list.map((r, i) => {
+    const flag = r.win ? '<span class="rec-flag win">🏆 胜利</span>' : '<span class="rec-flag lose">💀 淘汰</span>';
+    const players = r.players
+      .map(p => `<span class="rec-p ${p.alive ? 'alive' : 'dead'}">${p.emoji} ${p.final}</span>`)
+      .join('');
+    const open = i === logRecIdx;
+    return `<div class="rec-item ${r.win ? 'win' : 'lose'}">
+      <div class="rec-head" data-idx="${i}">
+        ${flag}
+        <span class="rec-rounds">第 ${r.rounds} 回合</span>
+        <span class="rec-date">${fmtTime(r.ts)}</span>
+      </div>
+      <div class="rec-stat">出牌 ${r.played} · 输出 ${r.dealt} · 承伤 ${r.taken} · 击杀 ${r.kills}</div>
+      <div class="rec-players">${players}</div>
+      ${open ? `<div class="rec-detail">${logRowsHtml(r.log)}</div>` : ''}
+    </div>`;
+  }).join('');
+
+  body.innerHTML = items;
+
+  body.querySelectorAll('.rec-head').forEach(el => {
+    el.onclick = () => {
+      const i = +el.dataset.idx;
+      logRecIdx = (logRecIdx === i) ? -1 : i;
+      SFX.click();
+      renderLog();
+    };
+  });
+}
+
 function checkDeaths() {
   for (const p of state.players) {
     if (p.alive && p.bits.every(b => b === 0)) {
       p.alive = false;
+      state.log.push({
+        round: state.round,
+        kind: 'death',
+        effect: `${p.emoji} ${p.name} 血量归零，被淘汰`
+      });
       setTimeout(() => SFX.death(), 120);
     }
   }
@@ -900,6 +1115,7 @@ function checkGameOver() {
     clearInterval(timerId);
     render();
     const win = me.alive && alive.length === 1;
+    saveRecord(win);
     showOverlay(win);
     setTimeout(() => win ? SFX.win() : SFX.lose(), 260);
     return true;
@@ -915,6 +1131,12 @@ function showOverlay(isWin) {
   ov.querySelector('.overlay-sub').textContent =
     isWin ? `坚持了 ${state.round} 个回合，最后的比特战士！`
           : `你在第 ${state.round} 回合倒下了……`;
+
+  const st = $('overlayStat');
+  if (st) {
+    const s = state.stat;
+    st.innerHTML = `出牌 <b>${s.played}</b> · 输出 <b>${s.dealt}</b> · 承伤 <b>${s.taken}</b> · 击杀 <b>${s.kills}</b>`;
+  }
 }
 
 function flashPlayer(p, type) {
@@ -939,7 +1161,7 @@ function render() {
 
   const busy = (state.phase === 'plan' || state.phase === 'resolve');
   $('startBtn').disabled = busy;
-  $('skipBtn').disabled = (state.phase !== 'plan' || guideOpen);
+  $('skipBtn').disabled = (state.phase !== 'plan' || uiBlocked());
   $('timeSelect').disabled = busy;
 
   /* 结算中才显示加速按钮，按当前倍速显示反向操作 */
@@ -956,7 +1178,10 @@ function render() {
   }
 
   const hb = $('helpBtn');
-  if (hb) hb.disabled = guideOpen || state.phase === 'resolve';
+  if (hb) hb.disabled = uiBlocked() || state.phase === 'resolve';
+
+  const lb = $('logBtn');
+  if (lb) lb.disabled = logOpen;
 }
 
 /* 新手说明：开局前自动显示；之后靠「? 规则」按钮随时唤出 */
@@ -1092,7 +1317,7 @@ function makePlayArea(p) {
     if (isCur) d.classList.add('active');
     if (isDone) d.classList.add('used');
 
-    const canRecall = p.isHuman && state.phase === 'plan' && p.alive && !guideOpen;
+    const canRecall = p.isHuman && state.phase === 'plan' && p.alive && !uiBlocked();
     if (canRecall) {
       d.classList.add('recallable');
       d.title = `${t.name}：${t.desc}（点击收回手牌）`;
@@ -1129,7 +1354,7 @@ function makePlayArea(p) {
     el.appendChild(d);
   });
 
-  if (p.isHuman && state.phase === 'plan' && p.alive && !guideOpen) {
+  if (p.isHuman && state.phase === 'plan' && p.alive && !uiBlocked()) {
     if (p.playArea.length >= MAX_PLAY) {
       const f = document.createElement('div');
       f.className = 'mini-slot-full';
@@ -1192,8 +1417,8 @@ function updatePhaseText() {
   const el = $('phaseText');
   /* 窄屏用短文案：长句在手机上会把 HUD 撑成三行，白吃掉一截牌桌高度 */
   const narrow = window.innerWidth <= 720;
-  if (guideOpen) {
-    el.textContent = '📖 规则说明（倒计时已暂停）';
+  if (uiBlocked()) {
+    el.textContent = guideOpen ? '📖 规则说明（倒计时已暂停）' : '📜 对局记录（倒计时已暂停）';
     return;
   }
   switch (state.phase) {
@@ -1231,7 +1456,7 @@ $('restartBtn').onclick = () => {
 };
 
 $('skipBtn').onclick = () => {
-  if (state.phase !== 'plan' || guideOpen) return;
+  if (state.phase !== 'plan' || uiBlocked()) return;
   SFX.click();
   clearInterval(timerId);
   beginResolve();
@@ -1242,6 +1467,19 @@ $('helpBtn').onclick = () => openGuide();
 $('guideClose').onclick = () => closeGuide();
 $('speedBtn').onclick = () => setSpeed(speedFactor > 1 ? 1 : 3);
 $('soundBtn').onclick = () => toggleSound();
+
+/* 对局记录 */
+$('logBtn').onclick = () => openLog('current');
+$('logClose').onclick = () => closeLog();
+$('overlayLogBtn').onclick = () => openLog('history');
+document.querySelectorAll('.log-tab').forEach(btn => {
+  btn.onclick = () => {
+    logTab = btn.dataset.tab;
+    logRecIdx = -1;
+    SFX.click();
+    renderLog();
+  };
+});
 
 window.addEventListener('load', () => FX.resize());
 
