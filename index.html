@@ -8,6 +8,16 @@
 <title>比特牌局 · 二进制卡牌对战</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🃏</text></svg>">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style-glass.css">
+<script>
+/* 首屏前定好主题，避免默认样式闪一下 */
+(function () {
+  var t = localStorage.getItem('bw_theme') || 'glass';
+  if (t === 'glass') document.addEventListener('DOMContentLoaded', function () {
+    document.body.classList.add('glass');
+  });
+})();
+</script>
 </head>
 <body>
 <div id="hud">
@@ -162,6 +172,7 @@
     <button class="btn icon-btn" id="logBtn" title="对局记录" aria-label="对局记录">📜</button>
     <button class="btn icon-btn" id="helpBtn" title="查看规则" aria-label="查看规则">?</button>
     <button class="btn icon-btn" id="soundBtn" title="音效开关" aria-label="音效开关">🔊</button>
+    <button class="btn icon-btn" id="themeBtn" title="切换主题" aria-label="切换主题">🫧</button>
   </div>
 </div>
 

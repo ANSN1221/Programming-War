@@ -726,6 +726,23 @@ function toggleSound() {
 }
 
 /* =========================================================
+   主题：液态玻璃 / 经典牌桌
+   ========================================================= */
+let theme = (localStorage.getItem('bw_theme') === 'classic') ? 'classic' : 'glass';
+
+function applyTheme(t) {
+  theme = t;
+  document.body.classList.toggle('glass', t === 'glass');
+  try { localStorage.setItem('bw_theme', t); } catch (e) { /* 隐私模式下可能写不了 */ }
+}
+
+function toggleTheme() {
+  applyTheme(theme === 'glass' ? 'classic' : 'glass');
+  SFX.click();
+  render();
+}
+
+/* =========================================================
    结算
    ========================================================= */
 async function beginResolve() {
@@ -1182,6 +1199,12 @@ function render() {
 
   const lb = $('logBtn');
   if (lb) lb.disabled = logOpen;
+
+  const tb = $('themeBtn');
+  if (tb) {
+    tb.textContent = theme === 'glass' ? '🫧' : '🎴';
+    tb.title = theme === 'glass' ? '当前：液态玻璃，点此切回经典牌桌' : '当前：经典牌桌，点此切到液态玻璃';
+  }
 }
 
 /* 新手说明：开局前自动显示；之后靠「? 规则」按钮随时唤出 */
@@ -1467,6 +1490,7 @@ $('helpBtn').onclick = () => openGuide();
 $('guideClose').onclick = () => closeGuide();
 $('speedBtn').onclick = () => setSpeed(speedFactor > 1 ? 1 : 3);
 $('soundBtn').onclick = () => toggleSound();
+$('themeBtn').onclick = () => toggleTheme();
 
 /* 对局记录 */
 $('logBtn').onclick = () => openLog('current');
@@ -1487,5 +1511,6 @@ window.addEventListener('load', () => FX.resize());
    启动
    ========================================================= */
 initGame();
+applyTheme(theme);
 render();
 setTimeout(() => FX.resize(), 60);
