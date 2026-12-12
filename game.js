@@ -21,29 +21,43 @@ let speedFactor = 1;
 
 const CARD_TYPES = {
   reset: {
-    key: 'reset', name: '重设卡', emoji: '🔧',
-    desc: '将自己最小的 0 位变为 1',
+    key: 'reset', name: '重设卡', emoji: '🔧', icon: 'reset', tag: 'VAR / REPAIR',
+    desc: '将自己最小的 0 位变为 1', code: 'bits.set(zero, 1)',
     bg: 'linear-gradient(160deg,#1e40af,#3b82f6)'
   },
   flip: {
-    key: 'flip', name: '倒置卡', emoji: '🔄',
-    desc: '随机翻转自己低两位之一 0↔1',
+    key: 'flip', name: '倒置卡', emoji: '🔄', icon: 'flip', tag: 'BIT / XOR',
+    desc: '随机翻转自己低两位之一 0↔1', code: 'bits[i] ^= 1',
     bg: 'linear-gradient(160deg,#6b21a8,#a855f7)'
   },
   attack: {
-    key: 'attack', name: '攻击卡', emoji: '⚔️',
-    desc: '使下一家最小的 1 位变为 0',
+    key: 'attack', name: '攻击卡', emoji: '⚔️', icon: 'attack', tag: 'FN / NEXT',
+    desc: '使下一家最小的 1 位变为 0', code: 'next().bits.clear()',
     bg: 'linear-gradient(160deg,#991b1b,#ef4444)'
   },
   prevAttack: {
-    key: 'prevAttack', name: '逆袭卡', emoji: '🗡️',
-    desc: '使上一家最小的 1 位变为 0',
+    key: 'prevAttack', name: '逆袭卡', emoji: '🗡️', icon: 'counter', tag: 'GIT / PREV',
+    desc: '使上一家最小的 1 位变为 0', code: 'prev().bits.clear()',
     bg: 'linear-gradient(160deg,#7c2d12,#f97316)'
   }
 };
 const CARD_KEYS = Object.keys(CARD_TYPES);
 
 const $ = id => document.getElementById(id);
+const isCodeTheme = () => document.body.classList.contains('code');
+const themedGlyph = (icon, legacy) => isCodeTheme() ? pwIcon(icon) : legacy;
+
+/* 让原生 div/span 交互入口也能用 Enter / Space 触发，不改变原点击行为。 */
+function makeActivatable(el, label) {
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  if (label) el.setAttribute('aria-label', label);
+  el.addEventListener('keydown', event => {
+    if (event.target !== el || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    el.click();
+  });
+}
 
 /* 所有等待都过倍速系数：玩家在结算中按「加速」后，剩余动画整体提速 */
 const sleep = ms => new Promise(r => setTimeout(r, ms / speedFactor));
@@ -57,9 +71,11 @@ let epoch = 0;
 
 /* 新手说明是否处于展开状态（展开时暂停倒计时） */
 let guideOpen = false;
+let guideReturnFocus = null;
 
 /* 对局记录面板是否打开（同样会暂停倒计时） */
 let logOpen = false;
+let logReturnFocus = null;
 
 /* 任一覆盖层打开时，牌面操作全部冻结 */
 function uiBlocked() { return guideOpen || logOpen; }
@@ -442,10 +458,10 @@ function initGame() {
   guideOpen = false;
   animatedUids.clear();
   state.players = [
-    { id: 0, name: '你',      emoji: '😎', isHuman: true,  bits: [1,1,1,1], hand: [], playArea: [], alive: true, flash: null, hoarder: false },
-    { id: 1, name: '左方 AI', emoji: '🤖', isHuman: false, bits: [1,1,1,1], hand: [], playArea: [], alive: true, flash: null, hoarder: false },
-    { id: 2, name: '上方 AI', emoji: '👾', isHuman: false, bits: [1,1,1,1], hand: [], playArea: [], alive: true, flash: null, hoarder: false },
-    { id: 3, name: '右方 AI', emoji: '🐱', isHuman: false, bits: [1,1,1,1], hand: [], playArea: [], alive: true, flash: null, hoarder: false }
+    { id: 0, name: '你',      emoji: '😎', icon: 'user',      isHuman: true,  bits: [1,1,1,1], hand: [], playArea: [], alive: true, flash: null, hoarder: false },
+    { id: 1, name: '左方 AI', emoji: '🤖', icon: 'variable',  isHuman: false, bits: [1,1,1,1], hand: [], playArea: [], alive: true, flash: null, hoarder: false },
+    { id: 2, name: '上方 AI', emoji: '👾', icon: 'algorithm', isHuman: false, bits: [1,1,1,1], hand: [], playArea: [], alive: true, flash: null, hoarder: false },
+    { id: 3, name: '右方 AI', emoji: '🐱', icon: 'branch',    isHuman: false, bits: [1,1,1,1], hand: [], playArea: [], alive: true, flash: null, hoarder: false }
   ];
   const aiIds = [1, 2, 3];
   const hoarderId = aiIds[Math.floor(Math.random() * aiIds.length)];
@@ -690,6 +706,7 @@ function movePlayItem(uid, dir) {
    ========================================================= */
 function openGuide() {
   if (guideOpen) return;
+  guideReturnFocus = document.activeElement;
   /* 两个覆盖层互斥，同时开会互相遮挡 */
   logOpen = false;
   const lp = $('logPanel');
@@ -698,14 +715,25 @@ function openGuide() {
   if (state.phase === 'plan') clearInterval(timerId);
   SFX.click();
   render();
+  $('guideClose').focus();
 }
 
 function closeGuide() {
-  if (!guideOpen) return;
+  /* 开局自动展示时 guideOpen 尚未置位，关闭也应记住用户选择。 */
+  if (!guideOpen) {
+    if (!guideDismissed && state.phase === 'idle') {
+      guideDismissed = true;
+      SFX.click();
+      render();
+    }
+    return;
+  }
   guideOpen = false;
   SFX.click();
   render();
   if (state.phase === 'plan' && state.timeLeft > 0) startTimer(state.timeLeft, true);
+  if (guideReturnFocus && guideReturnFocus.isConnected) guideReturnFocus.focus();
+  guideReturnFocus = null;
 }
 
 /* =========================================================
@@ -726,18 +754,21 @@ function toggleSound() {
 }
 
 /* =========================================================
-   主题：液态玻璃 / 经典牌桌
+   主题：代码终端（默认）/ 液态玻璃 / 经典牌桌
    ========================================================= */
-let theme = (localStorage.getItem('bw_theme') === 'classic') ? 'classic' : 'glass';
+const savedTheme = localStorage.getItem('bw_theme');
+let theme = ['code', 'glass', 'classic'].includes(savedTheme) ? savedTheme : 'code';
 
 function applyTheme(t) {
-  theme = t;
-  document.body.classList.toggle('glass', t === 'glass');
-  try { localStorage.setItem('bw_theme', t); } catch (e) { /* 隐私模式下可能写不了 */ }
+  theme = ['code', 'glass', 'classic'].includes(t) ? t : 'code';
+  document.body.classList.toggle('code', theme === 'code');
+  document.body.classList.toggle('glass', theme === 'glass');
+  try { localStorage.setItem('bw_theme', theme); } catch (e) { /* 隐私模式下可能写不了 */ }
 }
 
 function toggleTheme() {
-  applyTheme(theme === 'glass' ? 'classic' : 'glass');
+  const order = ['code', 'glass', 'classic'];
+  applyTheme(order[(order.indexOf(theme) + 1) % order.length]);
   SFX.click();
   render();
 }
@@ -935,10 +966,13 @@ function logPlay(item, info, before, after) {
     round: state.round,
     kind: attack ? 'attack' : 'self',
     emoji: t.emoji,
+    icon: t.icon,
     label: t.name,
     ownerEmoji: owner ? owner.emoji : '',
+    ownerIcon: owner ? owner.icon : '',
     ownerName: owner ? owner.name : '',
     targetEmoji: target ? target.emoji : '',
+    targetIcon: target ? target.icon : '',
     targetName: target ? target.name : '',
     effect: info.effect,
     delta: after.map((v, i) => v - before[i])
@@ -966,7 +1000,7 @@ function saveRecord(win) {
     taken: state.stat.taken,
     kills: state.stat.kills,
     players: state.players.map(p => ({
-      name: p.name, emoji: p.emoji, alive: p.alive, final: bitsStr(p), isHuman: p.isHuman
+      name: p.name, emoji: p.emoji, icon: p.icon, alive: p.alive, final: bitsStr(p), isHuman: p.isHuman
     })),
     log: state.log.slice()
   };
@@ -997,6 +1031,7 @@ let logRecIdx = -1;
 
 function openLog(tab) {
   if (tab) logTab = tab;
+  logReturnFocus = document.activeElement;
   /* 与规则说明互斥 */
   guideOpen = false;
   const gp = $('guide');
@@ -1006,6 +1041,7 @@ function openLog(tab) {
   SFX.click();
   renderLog();
   render();
+  $('logClose').focus();
 }
 
 function closeLog() {
@@ -1015,6 +1051,8 @@ function closeLog() {
   SFX.click();
   render();
   if (state.phase === 'plan' && state.timeLeft > 0) startTimer(state.timeLeft, true);
+  if (logReturnFocus && logReturnFocus.isConnected) logReturnFocus.focus();
+  logReturnFocus = null;
 }
 
 function fmtTime(ts) {
@@ -1037,18 +1075,21 @@ function logRowsHtml(log) {
     }
     if (e.kind === 'death') {
       out.push(`<div class="log-row death">
-        <span class="log-emoji">💀</span>
+        <span class="log-emoji">${themedGlyph('death', '💀')}</span>
         <span class="log-main">${e.effect}</span>
       </div>`);
       continue;
     }
-    const who = `${e.ownerEmoji} ${e.ownerName}`;
-    const to = e.targetName ? `<span class="log-arrow">➜</span><span class="log-who">${e.targetEmoji} ${e.targetName}</span>` : '';
+    const ownerIcon = e.ownerIcon || (e.ownerName === '你' ? 'user' : 'bot');
+    const targetIcon = e.targetIcon || (e.targetName === '你' ? 'user' : 'bot');
+    const who = `${themedGlyph(ownerIcon, e.ownerEmoji || '')} ${e.ownerName}`;
+    const to = e.targetName ? `<span class="log-arrow">➜</span><span class="log-who">${themedGlyph(targetIcon, e.targetEmoji || '')} ${e.targetName}</span>` : '';
+    const effect = isCodeTheme() ? String(e.effect).replace('⚔️', '→').replace('🗡️', '↩') : e.effect;
     out.push(`<div class="log-row ${e.kind}">
-      <span class="log-emoji">${e.emoji}</span>
+      <span class="log-emoji">${themedGlyph(e.icon || 'code', e.emoji || '')}</span>
       <span class="log-who">${who}</span>
       ${to}
-      <span class="log-eff">${e.effect}</span>
+      <span class="log-eff">${effect}</span>
     </div>`);
   }
   return out.join('');
@@ -1080,13 +1121,15 @@ function renderLog() {
   }
 
   const items = list.map((r, i) => {
-    const flag = r.win ? '<span class="rec-flag win">🏆 胜利</span>' : '<span class="rec-flag lose">💀 淘汰</span>';
+    const flag = r.win
+      ? `<span class="rec-flag win">${themedGlyph('victory', '🏆')} 胜利</span>`
+      : `<span class="rec-flag lose">${themedGlyph('death', '💀')} 淘汰</span>`;
     const players = r.players
-      .map(p => `<span class="rec-p ${p.alive ? 'alive' : 'dead'}">${p.emoji} ${p.final}</span>`)
+      .map(p => `<span class="rec-p ${p.alive ? 'alive' : 'dead'}">${themedGlyph(p.icon || (p.isHuman ? 'user' : 'bot'), p.emoji)} ${p.final}</span>`)
       .join('');
     const open = i === logRecIdx;
     return `<div class="rec-item ${r.win ? 'win' : 'lose'}">
-      <div class="rec-head" data-idx="${i}">
+      <div class="rec-head" data-idx="${i}" role="button" tabindex="0" aria-expanded="${open}">
         ${flag}
         <span class="rec-rounds">第 ${r.rounds} 回合</span>
         <span class="rec-date">${fmtTime(r.ts)}</span>
@@ -1100,11 +1143,18 @@ function renderLog() {
   body.innerHTML = items;
 
   body.querySelectorAll('.rec-head').forEach(el => {
-    el.onclick = () => {
+    const activate = () => {
       const i = +el.dataset.idx;
       logRecIdx = (logRecIdx === i) ? -1 : i;
       SFX.click();
       renderLog();
+      body.querySelector(`.rec-head[data-idx="${i}"]`)?.focus();
+    };
+    el.onclick = activate;
+    el.onkeydown = event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      activate();
     };
   });
 }
@@ -1116,7 +1166,7 @@ function checkDeaths() {
       state.log.push({
         round: state.round,
         kind: 'death',
-        effect: `${p.emoji} ${p.name} 血量归零，被淘汰`
+        effect: `${p.name} 血量归零，被淘汰`
       });
       setTimeout(() => SFX.death(), 120);
     }
@@ -1143,7 +1193,9 @@ function checkGameOver() {
 function showOverlay(isWin) {
   const ov = $('overlay');
   ov.classList.remove('hidden');
-  ov.querySelector('.overlay-emoji').textContent = isWin ? '🏆' : '💀';
+  ov.classList.toggle('is-win', isWin);
+  ov.classList.toggle('is-lose', !isWin);
+  ov.querySelector('.overlay-emoji').innerHTML = themedGlyph(isWin ? 'victory' : 'death', isWin ? '🏆' : '💀');
   ov.querySelector('.overlay-title').textContent = isWin ? '你赢了！' : '你被淘汰了';
   ov.querySelector('.overlay-sub').textContent =
     isWin ? `坚持了 ${state.round} 个回合，最后的比特战士！`
@@ -1185,13 +1237,16 @@ function render() {
   const sp = $('speedBtn');
   if (sp) {
     sp.hidden = (state.phase !== 'resolve');
-    sp.textContent = speedFactor > 1 ? '⏩ 常速' : '⏩ 加速';
+    sp.innerHTML = `${themedGlyph('speed', '⏩')} ${speedFactor > 1 ? '常速' : '加速'}`;
+    sp.setAttribute('aria-label', speedFactor > 1 ? '切换为常速结算' : '切换为三倍速结算');
   }
 
   const snd = $('soundBtn');
   if (snd) {
-    snd.textContent = sfxOn ? '🔊' : '🔇';
+    snd.innerHTML = themedGlyph(sfxOn ? 'sound' : 'mute', sfxOn ? '🔊' : '🔇');
     snd.title = sfxOn ? '关闭音效' : '开启音效';
+    snd.setAttribute('aria-label', snd.title);
+    snd.setAttribute('aria-pressed', String(sfxOn));
   }
 
   const hb = $('helpBtn');
@@ -1202,8 +1257,23 @@ function render() {
 
   const tb = $('themeBtn');
   if (tb) {
-    tb.textContent = theme === 'glass' ? '🫧' : '🎴';
-    tb.title = theme === 'glass' ? '当前：液态玻璃，点此切回经典牌桌' : '当前：经典牌桌，点此切到液态玻璃';
+    const names = { code: '代码终端', glass: '液态玻璃', classic: '经典牌桌' };
+    const next = { code: 'glass', glass: 'classic', classic: 'code' };
+    tb.innerHTML = theme === 'code' ? pwIcon('theme') : (theme === 'glass' ? '🫧' : '🎴');
+    tb.title = `当前：${names[theme]}，点此切到${names[next[theme]]}`;
+    tb.setAttribute('aria-label', tb.title);
+  }
+
+  const command = $('compileCommand');
+  if (command) {
+    const commands = { idle: 'deck.init()', plan: 'deck.compile()', resolve: 'queue.execute()', over: 'process.exit()' };
+    command.textContent = commands[state.phase] || 'deck.compile()';
+  }
+
+  /* 结算页也随主题切换即时换图标，不重新开局、不写战绩。 */
+  if (state.phase === 'over') {
+    const me = state.players[0];
+    showOverlay(me.alive && state.players.filter(p => p.alive).length === 1);
   }
 }
 
@@ -1238,13 +1308,13 @@ function renderResolvePanel() {
   const target = (tid != null) ? state.players[tid] : null;
   const isSelf = target && target.id === owner.id;
 
-  $('rpEmoji').textContent = t.emoji;
+  $('rpEmoji').innerHTML = themedGlyph(t.icon, t.emoji);
   $('rpName').textContent = t.name;
   $('rpBase').textContent = t.desc;
-  $('rpFrom').textContent = `${owner.emoji} ${owner.name}`;
+  $('rpFrom').innerHTML = `${themedGlyph(owner.icon, owner.emoji)} ${owner.name}`;
   $('rpArrow').textContent = isSelf ? '⟳' : '➜';
-  $('rpTo').textContent = target
-    ? (isSelf ? '自身' : `${target.emoji} ${target.name}`)
+  $('rpTo').innerHTML = target
+    ? (isSelf ? `${themedGlyph(owner.icon, owner.emoji)} 自身` : `${themedGlyph(target.icon, target.emoji)} ${target.name}`)
     : '无目标';
   $('rpEffect').textContent = state.lastEffect || '……';
 }
@@ -1305,14 +1375,14 @@ function makePlayerPanel(p) {
 
   const full = p.playArea.length >= MAX_PLAY;
   const hoardTag = (p.hoarder && p.alive)
-    ? '<span class="hoard-tag">💤 蓄牌</span>'
+    ? `<span class="hoard-tag">${themedGlyph('hoard', '💤')} 蓄牌</span>`
     : '';
 
   d.innerHTML = `
-    <div class="avatar">${p.emoji}</div>
-    <div class="pname">${p.name}${p.alive ? '' : ' 💀'}${hoardTag}</div>
+    <div class="avatar">${themedGlyph(p.icon, p.emoji)}</div>
+    <div class="pname">${p.name}${p.alive ? '' : ` ${themedGlyph('death', '💀')}`}${hoardTag}</div>
     <div class="bits">${bitsHtml}</div>
-    <div class="handcount">🃏 手牌 ${p.hand.length}/${MAX_HAND} · 已出 <span class="${full ? 'full' : ''}">${p.playArea.length}/${MAX_PLAY}</span></div>
+    <div class="handcount">${themedGlyph('deck', '🃏')} 手牌 ${p.hand.length}/${MAX_HAND} · 已出 <span class="${full ? 'full' : ''}">${p.playArea.length}/${MAX_PLAY}</span></div>
   `;
   return d;
 }
@@ -1330,6 +1400,7 @@ function makePlayArea(p) {
 
     const d = document.createElement('div');
     d.className = 'mini-card';
+    d.dataset.cardType = item.card;
     d.style.background = t.bg;
 
     if (!animatedUids.has(item.uid)) {
@@ -1351,25 +1422,28 @@ function makePlayArea(p) {
 
     d.innerHTML = `
       <span class="mini-index">${order}</span>
-      <span class="mini-emoji">${t.emoji}</span>
+      <span class="mini-emoji">${themedGlyph(t.icon, t.emoji)}</span>
     `;
+    if (canRecall) makeActivatable(d, `${t.name}，点击或按回车收回手牌`);
 
     /* 左右移动按钮：调整结算顺序，位置决定谁先出手 */
     if (canRecall) {
       if (idx > 0) {
         const b = document.createElement('span');
         b.className = 'mini-move mv-left';
-        b.textContent = '◀';
+        b.innerHTML = themedGlyph('left', '◀');
         b.title = '提前一位结算';
         b.onclick = e => { e.stopPropagation(); movePlayItem(item.uid, -1); };
+        makeActivatable(b, '提前一位结算');
         d.appendChild(b);
       }
       if (idx < p.playArea.length - 1) {
         const b = document.createElement('span');
         b.className = 'mini-move mv-right';
-        b.textContent = '▶';
+        b.innerHTML = themedGlyph('right', '▶');
         b.title = '延后一位结算';
         b.onclick = e => { e.stopPropagation(); movePlayItem(item.uid, 1); };
+        makeActivatable(b, '延后一位结算');
         d.appendChild(b);
       }
     }
@@ -1386,9 +1460,11 @@ function makePlayArea(p) {
     } else {
       const s = document.createElement('div');
       s.className = 'mini-slot';
-      s.textContent = '+';
+      s.innerHTML = themedGlyph('plus', '+');
       s.title = '把选中的手牌插入出牌区';
+      s.setAttribute('aria-disabled', String(state.selectedCardIdx === null));
       s.onclick = () => humanInsert();
+      makeActivatable(s, '把选中的手牌插入出牌区');
       el.appendChild(s);
     }
   }
@@ -1403,7 +1479,11 @@ function renderHand() {
   if (!me) return;
 
   if (!me.alive) {
-    el.innerHTML = '<div class="empty-hint">你已被淘汰 💀</div>';
+    el.innerHTML = `<div class="empty-hint">你已被淘汰 ${themedGlyph('death', '💀')}</div>`;
+    return;
+  }
+  if (state.phase === 'over') {
+    el.innerHTML = `<div class="empty-hint">${themedGlyph('check', '✓')} 本局进程已结束</div>`;
     return;
   }
   if (me.hand.length === 0) {
@@ -1418,6 +1498,7 @@ function renderHand() {
     const t = CARD_TYPES[cardKey];
     const d = document.createElement('div');
     d.className = 'card';
+    d.dataset.cardType = cardKey;
     d.style.background = t.bg;
     if (state.selectedCardIdx === idx) d.classList.add('selected');
     if (areaFull) d.classList.add('disabled');
@@ -1427,11 +1508,16 @@ function renderHand() {
       d.title = '满血时没有 0 位，这张牌此时无效';
     }
     d.innerHTML = `
-      <div class="card-emoji">${t.emoji}</div>
+      <div class="card-topline code-only"><span>${t.tag}</span><span>{${String(idx + 1).padStart(2, '0')}}</span></div>
+      <div class="card-emoji">${themedGlyph(t.icon, t.emoji)}</div>
       <div class="card-name">${t.name}</div>
+      <code class="card-code code-only">${t.code}</code>
       <div class="card-desc">${t.desc}</div>
     `;
+    d.setAttribute('aria-pressed', String(state.selectedCardIdx === idx));
+    d.setAttribute('aria-disabled', String(areaFull));
     d.onclick = () => toggleSelect(idx);
+    makeActivatable(d, `${t.name}：${t.desc}`);
     el.appendChild(d);
   });
 }
@@ -1440,17 +1526,19 @@ function updatePhaseText() {
   const el = $('phaseText');
   /* 窄屏用短文案：长句在手机上会把 HUD 撑成三行，白吃掉一截牌桌高度 */
   const narrow = window.innerWidth <= 720;
+  const code = isCodeTheme();
   if (uiBlocked()) {
-    el.textContent = guideOpen ? '📖 规则说明（倒计时已暂停）' : '📜 对局记录（倒计时已暂停）';
+    if (code) el.textContent = guideOpen ? 'README / 规则说明 · 已暂停' : 'LOG / 对局记录 · 已暂停';
+    else el.textContent = guideOpen ? '📖 规则说明（倒计时已暂停）' : '📜 对局记录（倒计时已暂停）';
     return;
   }
   switch (state.phase) {
-    case 'idle':    el.textContent = '点击「开始游戏」'; break;
-    case 'plan':    el.textContent = narrow
-                      ? '⏳ 规划阶段'
-                      : '⏳ 规划阶段 — 插入卡牌（点已插入的牌可收回，◀ ▶ 调顺序）'; break;
-    case 'resolve': el.textContent = '⚡ 结算中…'; break;
-    case 'over':    el.textContent = '🏁 游戏结束'; break;
+    case 'idle':    el.textContent = code ? 'READY / 点击「开始游戏」' : '点击「开始游戏」'; break;
+    case 'plan':    el.textContent = code
+                      ? (narrow ? 'PLAN / 规划阶段' : 'PLAN / 规划阶段 — 插入卡牌，◀ ▶ 调顺序')
+                      : (narrow ? '⏳ 规划阶段' : '⏳ 规划阶段 — 插入卡牌（点已插入的牌可收回，◀ ▶ 调顺序）'); break;
+    case 'resolve': el.textContent = code ? 'RUN / 结算中…' : '⚡ 结算中…'; break;
+    case 'over':    el.textContent = code ? 'EXIT / 游戏结束' : '🏁 游戏结束'; break;
   }
 }
 
@@ -1505,7 +1593,14 @@ document.querySelectorAll('.log-tab').forEach(btn => {
   };
 });
 
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  if (logOpen) closeLog();
+  else if (guideOpen) closeGuide();
+});
+
 window.addEventListener('load', () => FX.resize());
+window.addEventListener('resize', () => updatePhaseText());
 
 /* =========================================================
    启动

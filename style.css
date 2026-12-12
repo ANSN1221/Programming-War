@@ -18,6 +18,14 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+button:focus-visible,
+[role="button"]:focus-visible,
+select:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 3px;
+}
+[role="button"] { touch-action: manipulation; }
+
 /* ===== HUD ===== */
 #hud {
   width: 100%;

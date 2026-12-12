@@ -4,29 +4,40 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="比特牌局：四人回合制二进制卡牌对战。用卡牌将对手的四位二进制血量清零。">
-<meta name="theme-color" content="#080c14">
+<meta name="theme-color" content="#070c0b">
 <title>比特牌局 · 二进制卡牌对战</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🃏</text></svg>">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="style-glass.css">
+<link rel="stylesheet" href="style-code.css">
 <script>
-/* 首屏前定好主题，避免默认样式闪一下 */
+/* 首屏前定好主题，避免默认样式闪一下；旧存档仍回到液态玻璃。 */
 (function () {
-  var t = localStorage.getItem('bw_theme') || 'glass';
-  if (t === 'glass') document.addEventListener('DOMContentLoaded', function () {
-    document.body.classList.add('glass');
+  var t = localStorage.getItem('bw_theme') || 'code';
+  if (['code', 'glass', 'classic'].indexOf(t) < 0) t = 'code';
+  document.addEventListener('DOMContentLoaded', function () {
+    document.body.classList.toggle('code', t === 'code');
+    document.body.classList.toggle('glass', t === 'glass');
   });
 })();
 </script>
 </head>
 <body>
 <div id="hud">
-  <div class="hud-item">🏁 第 <b id="roundNum">0</b> 回合</div>
-  <div class="hud-item phase" id="phaseText">点击「开始游戏」</div>
-  <div class="hud-item">👥 存活 <b id="aliveNum">4</b>/4</div>
+  <div class="hud-item">
+    <span class="legacy-only">🏁</span><svg class="icon code-only" aria-hidden="true"><use href="#i-round"/></svg>
+    <span class="hud-copy"><small class="code-only">BUILD / ROUND</small><span>第 <b id="roundNum">0</b> 回合</span></span>
+  </div>
+  <div class="hud-item phase"><svg class="icon code-only" aria-hidden="true"><use href="#i-compiler"/></svg><span id="phaseText">点击「开始游戏」</span></div>
+  <div class="hud-item"><span class="legacy-only">👥</span><svg class="icon code-only" aria-hidden="true"><use href="#i-players"/></svg><span>存活 <b id="aliveNum">4</b>/4</span></div>
 </div>
 
 <div id="table">
+  <div class="table-chrome code-only" aria-hidden="true">
+    <span class="terminal-dots"><i></i><i></i><i></i></span>
+    <span class="table-path"><svg class="icon"><use href="#i-folder"/></svg><b>~/bit-deck/</b><span>battle.js — 终端</span></span>
+    <span class="table-git"><svg class="icon"><use href="#i-branch"/></svg><span>main*</span><span class="build-ok">✓ NO ERRORS</span></span>
+  </div>
   <canvas id="fxCanvas"></canvas>
 
   <div class="seat seat-top"    id="seatTop"></div>
@@ -35,6 +46,7 @@
   <div class="seat seat-bottom" id="seatBottom"></div>
 
   <div id="center">
+    <div class="compile-readout code-only" id="compileReadout"><svg class="icon" aria-hidden="true"><use href="#i-compiler"/></svg><span>COMPILER</span><code id="compileCommand">deck.compile()</code><span>→</span><span>5 slots</span></div>
     <div id="countdown" class="hidden">
       <span class="cd-num" id="cdNum">10</span>
       <span class="cd-unit">SEC</span>
@@ -55,63 +67,67 @@
   </div>
 
   <!-- 新手说明（开局前显示） -->
-  <div id="guide">
+  <div id="guide" role="dialog" aria-modal="true" aria-label="比特牌局新手说明">
     <div class="guide-inner">
-      <button class="guide-close" id="guideClose" aria-label="关闭说明">✕</button>
-      <div class="guide-title">🎮 比特牌局 · 新手说明</div>
+      <button class="guide-close" id="guideClose" aria-label="关闭说明"><span class="legacy-only">✕</span><svg class="icon code-only" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <div class="guide-title"><span class="legacy-only">🎮</span><svg class="icon code-only" aria-hidden="true"><use href="#i-terminal"/></svg><span>比特牌局 · 新手说明</span></div>
 
       <div class="guide-body">
         <div class="guide-col">
           <div class="guide-block">
-            <div class="guide-h">🎯 目标</div>
+            <div class="guide-h"><span class="legacy-only">🎯</span><svg class="icon code-only" aria-hidden="true"><use href="#i-binary"/></svg><span>目标 / OBJECTIVE</span></div>
             <div class="guide-t">四人各持 <b>4 位二进制</b> 血量，初始 <b>1111</b>。用卡牌让对手血量归零，活到最后即获胜。</div>
           </div>
 
           <div class="guide-block">
-            <div class="guide-h">⏳ 每回合流程</div>
+            <div class="guide-h"><span class="legacy-only">⏳</span><svg class="icon code-only" aria-hidden="true"><use href="#i-algorithm"/></svg><span>每回合流程 / PIPELINE</span></div>
             <div class="guide-t">
-              1️⃣ 每人随机抽 <b>3 张</b> 卡，手牌可累积（上限 <b>8 张</b>）<br>
-              2️⃣ 在思考时间内把卡牌插入自己的出牌区（最多 <b>5 张</b>），点已插入的牌可收回<br>
-              3️⃣ 用牌上的 <b>◀ ▶</b> 调整结算顺序，越靠前越先结算<br>
-              4️⃣ 倒计时结束，按「玩家0→1→2→3」逐张结算，可点 <b>⏩ 加速</b>
+              <span class="legacy-only">1️⃣</span><code class="code-only">01</code> 每人随机抽 <b>3 张</b> 卡，手牌可累积（上限 <b>8 张</b>）<br>
+              <span class="legacy-only">2️⃣</span><code class="code-only">02</code> 在思考时间内把卡牌插入自己的出牌区（最多 <b>5 张</b>），点已插入的牌可收回<br>
+              <span class="legacy-only">3️⃣</span><code class="code-only">03</code> 用牌上的 <b>◀ ▶</b> 调整结算顺序，越靠前越先结算<br>
+              <span class="legacy-only">4️⃣</span><code class="code-only">04</code> 倒计时结束，按「玩家0→1→2→3」逐张结算，可点 <b><span class="legacy-only">⏩</span><span class="code-only">3x</span> 加速</b>
             </div>
           </div>
 
           <div class="guide-block">
-            <div class="guide-h">🤖 AI 特性</div>
-            <div class="guide-t">每局随机一名 AI 是 <b>💤 蓄牌型</b>：可能整回合不出牌，攒够手牌后突然爆发。</div>
+            <div class="guide-h"><span class="legacy-only">🤖</span><svg class="icon code-only" aria-hidden="true"><use href="#i-bot"/></svg><span>AI 特性 / PROCESSES</span></div>
+            <div class="guide-t">每局随机一名 AI 是 <b><span class="legacy-only">💤 </span>蓄牌型</b>：可能整回合不出牌，攒够手牌后突然爆发。</div>
           </div>
         </div>
 
         <div class="guide-col">
-          <div class="guide-h" style="padding-left:2px;">🃏 卡牌效果</div>
+          <div class="guide-h" style="padding-left:2px;"><span class="legacy-only">🃏</span><svg class="icon code-only" aria-hidden="true"><use href="#i-deck"/></svg><span>卡牌效果 / CARD API</span></div>
           <div class="guide-cards">
-            <div class="guide-card">
-              <span class="gc-emoji">🔧</span>
+            <div class="guide-card" data-card-type="reset">
+              <span class="gc-emoji"><span class="legacy-only">🔧</span><svg class="icon code-only" aria-hidden="true"><use href="#i-reset"/></svg></span>
               <div>
                 <div class="gc-name">重设卡</div>
                 <div class="gc-desc">将自己最小的 0 位变为 1</div>
+                <code class="gc-code code-only">bits.set(lowestZero, 1)</code>
               </div>
             </div>
-            <div class="guide-card">
-              <span class="gc-emoji">🔄</span>
+            <div class="guide-card" data-card-type="flip">
+              <span class="gc-emoji"><span class="legacy-only">🔄</span><svg class="icon code-only" aria-hidden="true"><use href="#i-flip"/></svg></span>
               <div>
                 <div class="gc-name">倒置卡</div>
                 <div class="gc-desc">随机翻转自己低两位之一 0↔1</div>
+                <code class="gc-code code-only">bits[i] ^= 1</code>
               </div>
             </div>
-            <div class="guide-card">
-              <span class="gc-emoji">⚔️</span>
+            <div class="guide-card" data-card-type="attack">
+              <span class="gc-emoji"><span class="legacy-only">⚔️</span><svg class="icon code-only" aria-hidden="true"><use href="#i-attack"/></svg></span>
               <div>
                 <div class="gc-name">攻击卡</div>
                 <div class="gc-desc">使下一家最小的 1 位变为 0</div>
+                <code class="gc-code code-only">next().bits.clear()</code>
               </div>
             </div>
-            <div class="guide-card">
-              <span class="gc-emoji">🗡️</span>
+            <div class="guide-card" data-card-type="prevAttack">
+              <span class="gc-emoji"><span class="legacy-only">🗡️</span><svg class="icon code-only" aria-hidden="true"><use href="#i-counter"/></svg></span>
               <div>
                 <div class="gc-name">逆袭卡</div>
                 <div class="gc-desc">使上一家最小的 1 位变为 0</div>
+                <code class="gc-code code-only">prev().bits.clear()</code>
               </div>
             </div>
           </div>
@@ -122,24 +138,24 @@
     </div>
   </div>
 
-  <div id="overlay" class="hidden">
+  <div id="overlay" class="hidden" role="dialog" aria-modal="true" aria-label="对局结果">
     <div class="overlay-card">
-      <div class="overlay-emoji">🏆</div>
+      <div class="overlay-emoji"><span class="legacy-only">🏆</span><svg class="icon code-only" aria-hidden="true"><use href="#i-victory"/></svg></div>
       <div class="overlay-title">游戏结束</div>
       <div class="overlay-sub"></div>
       <div class="overlay-stat" id="overlayStat"></div>
       <div class="overlay-actions">
-        <button class="btn primary" id="restartBtn">再来一局</button>
-        <button class="btn" id="overlayLogBtn">查看记录</button>
+        <button class="btn primary" id="restartBtn"><svg class="icon code-only" aria-hidden="true"><use href="#i-round"/></svg>再来一局</button>
+        <button class="btn" id="overlayLogBtn"><svg class="icon code-only" aria-hidden="true"><use href="#i-log"/></svg>查看记录</button>
       </div>
     </div>
   </div>
 
   <!-- 对局记录（本局事件流 + 历史战绩） -->
-  <div id="logPanel" class="hidden">
+  <div id="logPanel" class="hidden" role="dialog" aria-modal="true" aria-label="对局记录">
     <div class="log-inner">
-      <button class="guide-close" id="logClose" aria-label="关闭记录">✕</button>
-      <div class="log-title">📜 对局记录</div>
+      <button class="guide-close" id="logClose" aria-label="关闭记录"><span class="legacy-only">✕</span><svg class="icon code-only" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <div class="log-title"><span class="legacy-only">📜</span><svg class="icon code-only" aria-hidden="true"><use href="#i-terminal"/></svg><span>对局记录</span><code class="code-only">git log --oneline</code></div>
       <div class="log-tabs">
         <button class="log-tab on" data-tab="current">本局</button>
         <button class="log-tab" data-tab="history">历史战绩</button>
@@ -150,13 +166,13 @@
 </div>
 
 <div id="handArea">
-  <div class="hand-label">🃏 你的手牌<span class="hl-sub"> —— 点选卡牌后点出牌区「＋」插入（最多 <b>5</b> 张）；已插入的牌<b>点击收回</b>，<b>◀ ▶</b> 可调结算顺序</span></div>
+  <div class="hand-label"><span class="legacy-only">🃏</span><svg class="icon code-only" aria-hidden="true"><use href="#i-deck"/></svg><code class="code-only">hand:</code><span>你的手牌</span><span class="hl-sub"> —— 点选卡牌后点出牌区「＋」插入（最多 <b>5</b> 张）；已插入的牌<b>点击收回</b>，<b>◀ ▶</b> 可调结算顺序</span></div>
   <div id="hand"></div>
 </div>
 
 <div id="footer">
-  <label class="time-set"><span class="ts-label">⏱️ 思考时间</span>
-    <select id="timeSelect">
+  <label class="time-set"><span class="ts-label"><span class="legacy-only">⏱️ </span><svg class="icon code-only" aria-hidden="true"><use href="#i-timer"/></svg>思考时间</span>
+    <select id="timeSelect" aria-label="思考时间">
       <option value="5">5 秒</option>
       <option value="10" selected>10 秒</option>
       <option value="15">15 秒</option>
@@ -165,17 +181,18 @@
       <option value="30">30 秒</option>
     </select>
   </label>
-  <button class="btn primary" id="startBtn">开始游戏</button>
-  <button class="btn" id="skipBtn" disabled>立即结算</button>
+  <button class="btn primary" id="startBtn"><svg class="icon code-only" aria-hidden="true"><use href="#i-play"/></svg><span class="btn-label">开始游戏<small class="code-only">COMPILE &amp; RUN</small></span></button>
+  <button class="btn" id="skipBtn" disabled><svg class="icon code-only" aria-hidden="true"><use href="#i-skip"/></svg><span class="btn-label">立即结算<small class="code-only">EXECUTE QUEUE</small></span></button>
   <div class="btn-group">
     <button class="btn icon-btn" id="speedBtn" hidden>⏩ 加速</button>
-    <button class="btn icon-btn" id="logBtn" title="对局记录" aria-label="对局记录">📜</button>
-    <button class="btn icon-btn" id="helpBtn" title="查看规则" aria-label="查看规则">?</button>
+    <button class="btn icon-btn" id="logBtn" title="对局记录" aria-label="对局记录"><span class="legacy-only">📜</span><svg class="icon code-only" aria-hidden="true"><use href="#i-log"/></svg></button>
+    <button class="btn icon-btn" id="helpBtn" title="查看规则" aria-label="查看规则"><span class="legacy-only">?</span><svg class="icon code-only" aria-hidden="true"><use href="#i-help"/></svg></button>
     <button class="btn icon-btn" id="soundBtn" title="音效开关" aria-label="音效开关">🔊</button>
     <button class="btn icon-btn" id="themeBtn" title="切换主题" aria-label="切换主题">🫧</button>
   </div>
 </div>
 
+<script src="icons.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
