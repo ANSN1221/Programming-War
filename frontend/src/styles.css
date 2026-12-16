@@ -2501,3 +2501,68 @@ button {
   justify-content: center;
   margin-top: 16px;
 }
+
+/* ===== 对局内分步引导（教练气泡） ===== */
+.coach-ring {
+  position: fixed;
+  z-index: 90;
+  border-radius: 14px;
+  border: 2px solid #fbbf24;
+  box-shadow: 0 0 0 9999px rgba(3, 7, 14, 0.55), 0 0 26px rgba(251, 191, 36, 0.55);
+  pointer-events: none;
+  animation: coachPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes coachPulse {
+  0%, 100% { border-color: #fbbf24; }
+  50% { border-color: #fde68a; }
+}
+
+.coach-bubble {
+  position: fixed;
+  z-index: 91;
+  transform: translateX(-50%);
+  padding: 11px 13px 10px;
+  background: linear-gradient(165deg, rgba(15, 23, 42, 0.98), rgba(8, 16, 28, 0.99));
+  border: 1.5px solid #fbbf24;
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), 0 0 26px rgba(251, 191, 36, 0.25);
+  color: #e2e8f0;
+  user-select: none;
+}
+.coach-step { font-size: 11px; font-weight: 800; color: #fbbf24; letter-spacing: 0.04em; }
+.coach-title { margin-top: 3px; font-size: 15px; font-weight: 800; color: #f8fafc; }
+.coach-body { margin-top: 4px; font-size: 12.5px; line-height: 1.6; color: #cbd5e1; }
+.coach-body b { color: #fde68a; }
+.coach-picked {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #fde68a;
+}
+.coach-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.coach-skip {
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12px;
+  cursor: pointer;
+}
+.coach-skip:hover { color: #e2e8f0; }
+.coach-done {
+  margin-left: auto;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(180deg, #fbbf24, #f59e0b);
+  color: #3b2607;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.coach-done:hover { filter: brightness(1.08); }

@@ -647,13 +647,14 @@ func applyCard(players []*gamePlayer, ownerID int, card string) cardOutcome {
 
 	case card == cardFlip:
 		before := bitsToString(owner.Bits)
-		idx := rand.Intn(len(owner.Bits))
+		// 只翻低两位（1 分灯和 2 分灯），与前端逻辑及旧版 main 分支保持一致
+		idx := rand.Intn(2)
 		if owner.Bits[idx] == 1 {
 			owner.Bits[idx] = 0
 		} else {
 			owner.Bits[idx] = 1
 		}
-		outcome.Effect = fmt.Sprintf("%s 随机翻转一位：%s → %s", owner.Client.name, before, bitsToString(owner.Bits))
+		outcome.Effect = fmt.Sprintf("%s 翻转低位：%s → %s", owner.Client.name, before, bitsToString(owner.Bits))
 		flashType := "hurt"
 		if owner.Bits[idx] == 1 {
 			flashType = "heal"

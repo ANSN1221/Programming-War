@@ -98,9 +98,10 @@ export function applyCard(players, ownerId, cardKey, rng = Math.random) {
     }
   } else if (cardKey === 'flip') {
     const before = bitsToString(actor.bits);
-    const i = Math.floor(rng() * actor.bits.length);
+    // 只翻低两位（1 分灯和 2 分灯）：期望值中性，避免翻到高位一次掉 8 的负期望
+    const i = Math.floor(rng() * 2);
     actor.bits[i] = actor.bits[i] ? 0 : 1;
-    effect = `${actor.name} 随机翻转一位：${before} → ${bitsToString(actor.bits)}`;
+    effect = `${actor.name} 翻转低位：${before} → ${bitsToString(actor.bits)}`;
     flash = { seatId: ownerId, type: actor.bits[i] ? 'heal' : 'hurt' };
   } else if (isAttackCard(cardKey)) {
     const tid = cardKey === 'attack'

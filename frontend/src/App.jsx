@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import MainMenu from './components/MainMenu.jsx';
 import Hud from './components/Hud.jsx';
 import Seat from './components/Seat.jsx';
@@ -7,6 +7,7 @@ import CenterPanel from './components/CenterPanel.jsx';
 import HandArea from './components/HandArea.jsx';
 import GameOverlay from './components/GameOverlay.jsx';
 import RulesModal from './components/RulesModal.jsx';
+import GameGuide from './components/GameGuide.jsx';
 import { IconSprite } from './theme/Icon.jsx';
 import { THEME_LABELS, NEXT_THEME, applyTheme, loadTheme, saveTheme } from './theme/themes.js';
 import ChatBox from './components/ChatBox.jsx';
@@ -14,7 +15,7 @@ import { createLocalDriver } from './drivers/localDriver.js';
 import { createRemoteDriver } from './drivers/remoteDriver.js';
 import { createFxEngine } from './fx/fxEngine.js';
 import { SFX } from './fx/sound.js';
-import { THINK_TIME, isAttackCard } from './game/constants.js';
+import { CARD_TYPES, THINK_TIME, isAttackCard } from './game/constants.js';
 import { useLobbyChat } from './net/lobbyChat.js';
 import { createDefaultName, normalizeName } from './net/identity.js';
 import { buildMemberSeats, createSeats, fillWithBots, getSeatPosition } from './rooms.js';
@@ -65,6 +66,14 @@ export default function App() {
     }
   });
   const [showRules, setShowRules] = useState(() => !guideSeen);
+  // 对局内分步引导：第一次进入对局时出现一次（手牌 → ＋ → 结算），看完记 localStorage
+  const [gameGuideDone, setGameGuideDone] = useState(() => {
+    try {
+      return localStorage.getItem('bw_ingame_guide_seen') === '1';
+    } catch {
+      return true;
+    }
+  });
   // 三套主题：经典牌桌 / 液态玻璃 / 代码终端，存 localStorage['bw_theme']（与旧版一致）
   const [theme, setTheme] = useState(loadTheme);
 
@@ -336,6 +345,15 @@ export default function App() {
     }
   }
 
+  const handleFinishGameGuide = useCallback(() => {
+    setGameGuideDone(true);
+    try {
+      localStorage.setItem('bw_ingame_guide_seen', '1');
+    } catch {
+      /* 隐私模式下忽略 */
+    }
+  }, []);
+
   function handleCycleTheme() {
     SFX.click();
     setTheme(prev => NEXT_THEME[prev] || 'classic');
@@ -511,11 +529,24 @@ export default function App() {
                   )}
                   <span className="footer-hint">
                     {snapshot.phase === 'waiting' && '已进入对局，等待发牌…'}
-                    {snapshot.phase === 'plan' && `本回合先手：${firstPlayerName} · 选牌后点「＋」插入`}
+                    {snapshot.phase === 'plan' && (() => {
+                      const selKey = snapshot.selectedCardIndex !== null && snapshot.selectedCardIndex !== undefined
+                        ? snapshot.myHand[snapshot.selectedCardIndex]
+                        : null;
+                      const selType = selKey ? CARD_TYPES[selKey] : null;
+                      if (selType) {
+                        return `已选 ${selType.emoji} ${selType.name}：${selType.plain} → 点自己面板前的「＋」插入`;
+                      }
+                      return `本回合先手：${firstPlayerName} · 先点手牌，再点「＋」插入`;
+                    })()}
                     {snapshot.phase === 'resolve' && '逐张结算中…'}
                     {snapshot.phase === 'over' && '对局结束，可再来一局或退出对局'}
                   </span>
                 </div>
+
+                {!gameGuideDone && snapshot.phase !== 'over' && (
+                  <GameGuide snapshot={snapshot} onFinish={handleFinishGameGuide} />
+                )}
               </>
             )}
           </div>

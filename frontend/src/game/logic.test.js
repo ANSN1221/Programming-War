@@ -66,11 +66,23 @@ describe('applyCard', () => {
     expect(out.players[2].bits).toEqual([0, 1, 1, 1]);
   });
 
-  it('倒置卡按 rng 翻转对应位', () => {
+  it('倒置卡只翻低两位：rng 决定翻 1 分灯还是 2 分灯', () => {
     const players = [mkPlayer(0), mkPlayer(1)];
-    const out = applyCard(players, 0, 'flip', () => 0); // 取第 0 位（最低位）
-    expect(out.players[0].bits).toEqual([0, 1, 1, 1]);
-    expect(out.flash).toEqual({ seatId: 0, type: 'hurt' });
+    const out0 = applyCard(players, 0, 'flip', () => 0.1); // 取第 0 位（1 分灯）
+    expect(out0.players[0].bits).toEqual([0, 1, 1, 1]);
+    expect(out0.flash).toEqual({ seatId: 0, type: 'hurt' });
+    const out1 = applyCard(players, 0, 'flip', () => 0.9); // 取第 1 位（2 分灯）
+    expect(out1.players[0].bits).toEqual([1, 0, 1, 1]);
+    expect(out1.flash).toEqual({ seatId: 0, type: 'hurt' });
+  });
+
+  it('倒置卡不会翻动高位（4 分灯与 8 分灯保持原样）', () => {
+    const players = [mkPlayer(0, [1, 0, 0, 0]), mkPlayer(1)]; // 0001：左边两盏都灭着
+    for (const r of [0, 0.25, 0.5, 0.75, 0.999]) {
+      const out = applyCard(players, 0, 'flip', () => r);
+      expect(out.players[0].bits[2]).toBe(0);
+      expect(out.players[0].bits[3]).toBe(0);
+    }
   });
 
   it('四位归零即淘汰，之后攻击跳过阵亡座位', () => {
