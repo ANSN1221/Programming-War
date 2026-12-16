@@ -54,6 +54,8 @@ export function evaluateFor(players, myId, teamIds = null) {
   let score = me && me.alive ? bitScore(me.bits) * 1.15 : -1000;
   if (me && me.alive) {
     if (me.shield) score += 3;
+    if (me.mirror) score += 4.5;
+    if (me.skipOnce) score -= 2.5;
     if (me.loop) score -= 2.5;
   }
   for (const player of players) {
@@ -69,6 +71,8 @@ export function evaluateFor(players, myId, teamIds = null) {
     }
     score += (15 - bitScore(player.bits)) * 0.85;
     if (player.shield) score -= 3;
+    if (player.mirror) score -= 4.5;
+    if (player.skipOnce) score += 2.5;
     if (player.loop) score += 2.5;
   }
   return score;
@@ -92,11 +96,11 @@ function scoreCard(sim, myId, cardKey, lastPicked, rng, teamIds = null) {
   return evaluateFor(applyCard(sim, myId, cardKey, rng).players, myId, teamIds);
 }
 
-function bestFollowUp(sim, myId, hand, lastPicked, budgetLeft, rng, role, discount2, teamIds) {
+function bestFollowUp(sim, myId, hand, lastPicked, budgetLeft, rng, role, discount2, discount1, teamIds) {
   let best = evaluateFor(sim, myId, teamIds);
   for (let i = 0; i < hand.length; i++) {
     const card = hand[i];
-    if (cardCost(card, role, discount2) > budgetLeft) continue;
+    if (cardCost(card, role, discount2, discount1) > budgetLeft) continue;
     if (card === 'copy' && !lastPicked) continue;
     best = Math.max(best, scoreCard(sim, myId, card, lastPicked, rng, teamIds));
   }
@@ -125,12 +129,12 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
     const hand = [...player.hand];
     const picked = [];
     for (let k = 0; k < count && hand.length > 0; k++) {
-      const affordable = hand.map((card, idx) => (cardCost(card, player.role, Boolean(player.discount2)) <= budgetLeft ? idx : -1)).filter(idx => idx >= 0);
+      const affordable = hand.map((card, idx) => (cardCost(card, player.role, Boolean(player.discount2), Boolean(player.discount1)) <= budgetLeft ? idx : -1)).filter(idx => idx >= 0);
       if (affordable.length === 0) break;
       const idx = affordable[Math.floor(rng() * affordable.length)];
       const [card] = hand.splice(idx, 1);
       picked.push(card);
-      budgetLeft -= cardCost(card, player.role, Boolean(player.discount2));
+      budgetLeft -= cardCost(card, player.role, Boolean(player.discount2), Boolean(player.discount1));
     }
     return picked;
   }
@@ -147,7 +151,7 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
     let bestValue = -Infinity;
     for (let i = 0; i < hand.length; i++) {
       const card = hand[i];
-      const cost = cardCost(card, player.role, Boolean(player.discount2));
+      const cost = cardCost(card, player.role, Boolean(player.discount2), Boolean(player.discount1));
       if (cost > budgetLeft) continue;
       if (card === 'copy' && !lastPicked) continue;
       let value = scoreCard(sim, myId, card, lastPicked, rng, teamIds);
@@ -157,7 +161,7 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
         const afterFirst = applyCard(sim, myId, card, rng, lastPicked).players;
         const rest = hand.filter((_, k) => k !== i);
         const nextLast = card === 'copy' ? lastPicked : card;
-        const second = bestFollowUp(afterFirst, myId, rest, nextLast, budgetLeft - cost, rng, player.role, Boolean(player.discount2), teamIds);
+        const second = bestFollowUp(afterFirst, myId, rest, nextLast, budgetLeft - cost, rng, player.role, Boolean(player.discount2), Boolean(player.discount1), teamIds);
         value = value * 0.4 + second * 0.6;
       } else if (lvl === 'normal') {
         // 普通难度加一点随机抖动，避免每局完全一样的出牌
@@ -176,7 +180,7 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
 
     const [card] = hand.splice(bestIndex, 1);
     picked.push(card);
-    budgetLeft -= cardCost(card, player.role, Boolean(player.discount2));
+    budgetLeft -= cardCost(card, player.role, Boolean(player.discount2), Boolean(player.discount1));
     sim = applyCard(sim, myId, card, rng, lastPicked).players;
     if (card !== 'copy') lastPicked = card;
   }

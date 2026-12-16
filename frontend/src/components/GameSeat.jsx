@@ -124,6 +124,12 @@ function PlayerPanel({ player, isMe, snapshot, preview }) {
         {player.loop && player.alive && (
           <span className="status-tag status-loop" title="🔂 死循环：下回合开始时若为奇数血将跳过摸牌">🔂 死循环</span>
         )}
+        {player.mirror && player.alive && (
+          <span className="status-tag status-mirror" title="🪞 反弹：本回合第一次被别人攻击 / 逆袭 / 右移时，伤害原样弹回给对方">🪞 反弹</span>
+        )}
+        {player.skipOnce && player.alive && (
+          <span className="status-tag status-skip" title="⏭️ 跳过卡：下回合开始时跳过摸牌">⏭ 跳过摸牌</span>
+        )}
       </div>
     </div>
   );

@@ -1,17 +1,18 @@
 import {
-  CARD_KEYS,
   CHAT_MAX_LENGTH,
   CHAT_MAX_MESSAGES,
   IDENTITY_KEYS,
-  INITIAL_BITS,
   MAX_PLAY,
   ROLE_KEYS,
   THINK_TIME,
   normalizeRole,
+  randomCardKey,
+  runBonuses,
 } from '../game/constants.js';
 import {
   applyCard,
   bitValue,
+  bitsFromValue,
   buildPrevCardMap,
   buildResolveQueue,
   cardCost,
@@ -45,7 +46,7 @@ const SPECTATE_AUTO_RESOLVE_MS = 1400;
  *   selectCard(index) / insertCard() / recallCard(uid) / resolveNow()
  *   sendChat(text)：联网驱动把消息发给服务端并广播，其他玩家从快照 chat 里收到；单机驱动只追加到本地
  */
-export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal', speed = 1, role = 'random', mods = null }) {
+export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal', speed = 1, role = 'random', mods = null, affix = 'none' }) {
   const level = normalizeAiLevel(aiLevel);
   /* 结算播放倍速（1× / 2× / 3×）：只影响逐张结算的动画等待，不影响规划阶段倒计时 */
   let resolveSpeed = [1, 2, 3].includes(Number(speed)) ? Number(speed) : 1;
@@ -127,6 +128,10 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         bonusDraw: p.bonusDraw || 0,
         bonusHand: p.bonusHand || 0,
         discount2: Boolean(p.discount2),
+        discount1: Boolean(p.discount1),
+        cheatDeath: Boolean(p.cheatDeath),
+        mirror: Boolean(p.mirror),
+        skipOnce: Boolean(p.skipOnce),
         handCount: p.hand.length,
         playArea: p.playArea.map(item => ({ uid: item.uid, card: item.card })),
         flash: p.flash,
@@ -211,7 +216,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
 
   /* ===== 机器人出牌 ===== */
   function randomCard() {
-    return CARD_KEYS[Math.floor(rng() * CARD_KEYS.length)];
+    return randomCardKey(rng);
   }
 
   function randomRole() {
@@ -221,10 +226,10 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
   /* 把机器人本回合选好的下一张牌（cardKey）插进出牌区：简单难度插在随机位置，普通/困难按选择顺序追加 */
   function aiInsertCard(player, cardKey) {
     if (player.hand.length === 0 || player.playArea.length >= MAX_PLAY) return false;
-    if (cardCost(cardKey, player.role, player.discount2) > cyclesLeft(player)) return false;
+    if (cardCost(cardKey, player.role, player.discount2, player.discount1) > cyclesLeft(player)) return false;
     let handIndex = player.hand.indexOf(cardKey);
-    if (handIndex < 0 || cardCost(player.hand[handIndex], player.role, player.discount2) > cyclesLeft(player)) {
-      const affordable = player.hand.map((card, idx) => (cardCost(card, player.role, player.discount2) <= cyclesLeft(player) ? idx : -1)).filter(idx => idx >= 0);
+    if (handIndex < 0 || cardCost(player.hand[handIndex], player.role, player.discount2, player.discount1) > cyclesLeft(player)) {
+      const affordable = player.hand.map((card, idx) => (cardCost(card, player.role, player.discount2, player.discount1) <= cyclesLeft(player) ? idx : -1)).filter(idx => idx >= 0);
       if (affordable.length === 0) return false;
       handIndex = affordable[Math.floor(rng() * affordable.length)];
     }
@@ -277,6 +282,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       p.playArea = [];
       p.flash = null;
       p.shield = false;
+      p.mirror = Boolean(p.autoMirror) && round <= 3; // 🪞 镜像内存
     }
 
     // 死循环判定（先于摸牌）：最低位为 1（奇数血）→ 本回合跳过摸牌；偶数血 → 自动跳出。判定一次后标记消失
@@ -290,6 +296,13 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       } else {
         notices.push(`🔂 ${p.name} 血量是偶数，跳出了死循环`);
       }
+    }
+    // ⏭️ 跳过卡：被贴的人本回合跳过摸牌（判定一次后标记消失）
+    for (const p of players) {
+      if (!p.alive || !p.skipOnce) continue;
+      p.skipOnce = false;
+      p.skipDraw = true;
+      notices.push(`⏭️ ${p.name} 被跳过卡命中，本回合跳过摸牌`);
     }
     roundNotice = notices.length > 0 ? notices.join('；') : null;
 
@@ -453,6 +466,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     for (const p of players) {
       p.playArea = [];
       p.shield = false;
+      p.mirror = false;
     }
     publish();
     await wait(ROUND_GAP_MS / resolveSpeed);
@@ -467,7 +481,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     const me = players[mySeatId];
     if (!me || !me.alive || me.playArea.length >= MAX_PLAY) return;
     if (!Number.isInteger(index) || index < 0 || index >= me.hand.length) return;
-    if (cardCost(me.hand[index], me.role, me.discount2) > cyclesLeft(me)) return;
+    if (cardCost(me.hand[index], me.role, me.discount2, me.discount1) > cyclesLeft(me)) return;
     selectedCardIndex = selectedCardIndex === index ? null : index;
     publish();
   }
@@ -482,7 +496,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       return;
     }
     const chosen = me.hand[selectedCardIndex];
-    if (cardCost(chosen, me.role, me.discount2) > cyclesLeft(me)) {
+    if (cardCost(chosen, me.role, me.discount2, me.discount1) > cyclesLeft(me)) {
       selectedCardIndex = null;
       publish();
       return;
@@ -555,6 +569,8 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       const seatId = seatIds[index];
       const isHuman = occupant.kind === 'human';
       if (isHuman) mySeatId = seatId;
+      // 插件只给人类，环境词缀对所有人（含机器人）生效；公式统一在 constants.js 的 runBonuses
+      const bonuses = runBonuses(isHuman ? mods || {} : {}, affix);
       next[seatId] = {
         seatId,
         name: occupant.name,
@@ -563,18 +579,23 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         isHuman,
         role: isHuman && chosenRole ? chosenRole : randomRole(),
         identity: identityBag ? identityBag[seatId] : null,
-        bonusCycles: isHuman && mods ? Number(mods.cycles) || 0 : 0,
-        bonusDraw: isHuman && mods ? Number(mods.draw) || 0 : 0,
-        bonusHand: isHuman && mods ? (Number(mods.hand) || 0) * 2 : 0, // 每层「扩容缓存」+2 张手牌上限
-        discount2: Boolean(isHuman && mods && mods.discount2),
-        bits: [...INITIAL_BITS],
+        bonusCycles: bonuses.bonusCycles,
+        bonusDraw: bonuses.bonusDraw,
+        bonusHand: bonuses.bonusHand,
+        discount2: bonuses.discount2,
+        discount1: bonuses.discount1,
+        cheatDeath: bonuses.cheatDeath,
+        autoMirror: bonuses.autoMirror,
+        bits: bitsFromValue(bonuses.hp),
         hand: [],
         playArea: [],
         alive: true,
         flash: null,
         hoarder: false,
         shield: false,
+        mirror: false,
         loop: false,
+        skipOnce: false,
       };
     });
     return next;

@@ -111,7 +111,68 @@ export const CARD_TYPES = {
     tip: '接在攻击 / 右移 / 交换后面等于连打两次；放在第一个位置会空放，白费 2 个周期',
     bg: 'linear-gradient(160deg,#3730a3,#818cf8)',
   },
+  reverse: {
+    key: 'reverse',
+    name: '反转卡',
+    emoji: '🔃',
+    icon: 'reverse',
+    cost: 1,
+    desc: '~x：把自己每一位灯取反（血 = 15 − x）',
+    plain: '翻转自己的全部灯：亮的灭、灭的亮，血变成 15 − 当前血量',
+    tip: '残血翻盘神卡：1 分血一翻变 14 分！但满血 15 分时千万别用，一翻直接变 0 分出局；14 分用只会剩 1 分',
+    bg: 'linear-gradient(160deg,#0e7490,#22d3ee)',
+  },
+  skip: {
+    key: 'skip',
+    name: '跳过卡',
+    emoji: '⏭️',
+    icon: 'skip',
+    cost: 2,
+    desc: 'continue; 跳过下一家的摸牌阶段',
+    plain: '贴在下一家身上：TA 下回合跳过摸牌',
+    tip: '只跳一回合、判定一次就消失。对手手牌越攒越多越怕这招；和死循环卡一起用，可以让对手连续几回合摸不到牌',
+    bg: 'linear-gradient(160deg,#475569,#94a3b8)',
+  },
+  mirror: {
+    key: 'mirror',
+    name: '反弹卡',
+    emoji: '🪞',
+    icon: 'mirror',
+    cost: 2,
+    desc: 'catch (e) { throw e; } 把本回合第一次受到的伤害原样弹回',
+    plain: '给自己挂反弹：本回合第一次被别人攻击 / 逆袭 / 右移时，伤害原样弹回给对方',
+    tip: '比断点护盾（1 费）贵，但不止抵消，还能让对方自食其果；只有 1 次，没被打到就白放；对方有断点护盾可以挡下反弹',
+    bg: 'linear-gradient(160deg,#5b21b6,#c084fc)',
+  },
 };
+
+/* 抽牌权重：基础牌多一点，套路牌（交换/右移/复制/三张新牌）稍少，避免牌堆太偏 */
+export const CARD_WEIGHTS = {
+  reset: 4,
+  flip: 2,
+  attack: 4,
+  prevAttack: 3,
+  shr: 2,
+  swap: 2,
+  break: 2,
+  loop: 2,
+  copy: 2,
+  reverse: 2,
+  skip: 2,
+  mirror: 2,
+};
+
+/* 按权重随机抽一张牌：单机驱动与平衡模拟器共用 */
+export function randomCardKey(rng = Math.random) {
+  let total = 0;
+  for (const key of CARD_KEYS) total += CARD_WEIGHTS[key] ?? 1;
+  let roll = rng() * total;
+  for (const key of CARD_KEYS) {
+    roll -= CARD_WEIGHTS[key] ?? 1;
+    if (roll < 0) return key;
+  }
+  return CARD_KEYS[CARD_KEYS.length - 1];
+}
 
 export const CARD_KEYS = Object.keys(CARD_TYPES);
 
@@ -225,6 +286,7 @@ export const CAMP_LABELS = { root: '主进程阵营', virus: '病毒阵营', tro
 /*
  * 单机「刷机模式」（肉鸽）：连续 5 关，每过一关三选一拿一个插件（加成永久生效到本轮结束）。
  * 4 人房那一关（第 5 关）自动是身份暗牌局。
+ * 除了插件，每一关还会随机带一个「环境词缀」（对所有人生效，包括机器人），让每一轮的关卡组合都不一样。
  */
 export const RUN_STAGES = [
   { name: '单核测试', size: 2, aiLevel: 'easy', desc: '2 人经典混战 · 1 个简单机器人' },
@@ -234,15 +296,53 @@ export const RUN_STAGES = [
   { name: '内核崩溃', size: 4, aiLevel: 'hard', desc: '4 人身份暗牌局 · 3 个困难机器人' },
 ];
 
+/*
+ * 环境词缀：每轮第 2~5 关各随机一个（第 1 关固定标准环境），对所有人（含机器人）生效。
+ *   cycles / draw / hand：直接加到每个人的 bonusCycles / bonusDraw / bonusHand 上
+ *   fragile：所有人开局血量变成 7 分（0111）
+ */
+export const RUN_AFFIXES = {
+  none: { key: 'none', name: '标准环境', emoji: '🖥️', desc: '本关没有额外规则' },
+  lowPower: { key: 'lowPower', name: '供电不足', emoji: '🔋', desc: '所有人每回合时钟周期 -1（最少 1）', cycles: -1 },
+  overclock: { key: 'overclock', name: '全员超频', emoji: '🌡️', desc: '所有人每回合时钟周期 +1', cycles: 1 },
+  flood: { key: 'flood', name: '内存扩容', emoji: '🌊', desc: '所有人每回合多摸 1 张、手牌上限 +2', draw: 1, hand: 2 },
+  leak: { key: 'leak', name: '内存泄漏', emoji: '🕳️', desc: '所有人每回合少摸 1 张（最少 1）', draw: -1 },
+  fragile: { key: 'fragile', name: '内存脆弱', emoji: '💥', desc: '所有人开局只有 7 分血（0111）', fragile: true },
+};
+
+export const RUN_AFFIX_KEYS = Object.keys(RUN_AFFIXES);
+
+/* 抽本轮的环境词缀表：第 1 关固定标准环境，第 2~5 关随机 */
+export function rollRunAffixes(rng = Math.random, count = RUN_STAGES.length) {
+  const pool = RUN_AFFIX_KEYS.filter(key => key !== 'none');
+  const list = ['none'];
+  for (let i = 1; i < count; i++) list.push(pool[Math.floor(rng() * pool.length)]);
+  return list;
+}
+
+/*
+ * 插件池：分几种流派，也有「强但带代价」的插件，避免永远只堆同一种。
+ *   tag：流派标签（选插件界面展示）
+ *   max：最多叠几层
+ */
 export const RUN_UPGRADES = [
-  { key: 'cycles', name: '⚡ 超频供电', desc: '每回合时钟周期 +1（最多叠 2 层）', max: 2 },
-  { key: 'draw', name: '📡 加宽总线', desc: '每回合多摸 1 张牌（最多叠 2 层）', max: 2 },
-  { key: 'hand', name: '🧠 扩容缓存', desc: '手牌上限 +2（最多叠 2 层）', max: 2 },
-  { key: 'discount2', name: '🔩 精简指令集', desc: '所有 2 费牌变成 1 费（限 1 次）', max: 1 },
+  { key: 'cycles', name: '⚡ 超频供电', tag: '爆发', desc: '每回合时钟周期 +1（最多叠 2 层）', max: 2 },
+  { key: 'discount2', name: '🔩 精简指令集', tag: '大牌', desc: '所有 2 费牌变成 1 费（限 1 次）', max: 1 },
+  { key: 'discount1', name: '🔧 内联展开', tag: '铺场', desc: '所有 1 费牌变成 0 费，手牌上限 +1（限 1 次）', max: 1 },
+  { key: 'draw', name: '📡 加宽总线', tag: '手牌', desc: '每回合多摸 1 张牌（最多叠 2 层）', max: 2 },
+  { key: 'hand', name: '🧠 扩容缓存', tag: '手牌', desc: '手牌上限 +2（最多叠 2 层）', max: 2 },
+  { key: 'turbo', name: '🔥 超频散热', tag: '风险', desc: '每回合时钟周期 +2、多摸 1 张牌，但手牌上限 -1（限 1 次）', max: 1 },
+  { key: 'autoMirror', name: '🪞 镜像内存', tag: '防守', desc: '每关前 3 回合（第 1~3 回合）开局自动获得一层 🪞 反弹（限 1 次）', max: 1 },
+  { key: 'cheatDeath', name: '🧯 异常捕获', tag: '防守', desc: '每关有 1 次免死（第一次致命伤害保留 1 分血），但每回合少摸 1 张牌（限 1 次）', max: 1 },
+  { key: 'glass', name: '💎 裸奔编译', tag: '风险', desc: '每关开局只有 11 分血（少 4 分），但周期 +1、摸牌 +1（限 1 次）', max: 1 },
 ];
 
+export const RUN_UPGRADE_KEYS = RUN_UPGRADES.map(upgrade => upgrade.key);
+
 export function emptyRunMods() {
-  return { cycles: 0, draw: 0, hand: 0, discount2: 0 };
+  const mods = {};
+  for (const key of RUN_UPGRADE_KEYS) mods[key] = 0;
+  return mods;
 }
 
 export function rollRunUpgrades(mods = {}, rng = Math.random) {
@@ -258,11 +358,43 @@ export function applyRunUpgrade(mods = {}, key) {
   return { ...emptyRunMods(), ...mods, [key]: (mods[key] || 0) + 1 };
 }
 
+/*
+ * 插件 + 环境词缀 → 单个玩家身上的实际加成（localDriver 分配座位和平衡模拟器共用这一份公式）。
+ *   mods 是玩家的插件（只给人类）；affixKey 是本关环境（给所有人）。
+ *   返回 hp 是开局血量（满血 15，脆弱环境 7，裸奔编译再 -4）。
+ */
+export function runBonuses(mods = {}, affixKey = 'none') {
+  const m = { ...(mods || {}) };
+  const a = RUN_AFFIXES[affixKey] || RUN_AFFIXES.none;
+  // 统一按「层数」线性计算，数值好调，也方便平衡模拟器直接传小数做敏感性测试
+  const cycles = (Number(m.cycles) || 0) + (Number(m.turbo) || 0) * 2 + (Number(m.glass) || 0) + (a.cycles || 0);
+  const draw = (Number(m.draw) || 0) + (Number(m.turbo) || 0) + (Number(m.glass) || 0) - (Number(m.cheatDeath) || 0) + (a.draw || 0);
+  const hand = (Number(m.hand) || 0) * 2
+    - (Number(m.turbo) || 0)
+    + (Number(m.discount1) || 0)
+    + (a.hand || 0);
+  return {
+    bonusCycles: cycles,
+    bonusDraw: draw,
+    bonusHand: hand,
+    discount2: Boolean(m.discount2),
+    discount1: Boolean(m.discount1),
+    autoMirror: Boolean(m.autoMirror),
+    cheatDeath: Boolean(m.cheatDeath),
+    hp: (a.fragile ? 7 : 15) - (m.glass ? 4 : 0),
+  };
+}
+
 export function runModsSummary(mods = {}) {
   const parts = [];
   if (mods.cycles) parts.push(`⚡周期+${mods.cycles}`);
-  if (mods.draw) parts.push(`摸牌+${mods.draw}`);
-  if (mods.hand) parts.push(`手牌上限+${mods.hand * 2}`); // 每层扩容缓存 +2 张，mods.hand 存的是层数
+  if (mods.turbo) parts.push('🔥周期+2/摸牌+1/手牌-1');
+  if (mods.glass) parts.push('💎周期+1/摸牌+1/血-4');
   if (mods.discount2) parts.push('2 费牌 -1 费');
+  if (mods.discount1) parts.push('🔧1 费牌 0 费/手牌+1');
+  if (mods.draw) parts.push(`摸牌+${mods.draw}`);
+  if (mods.autoMirror) parts.push('🪞前3回合反弹');
+  if (mods.hand) parts.push(`手牌上限+${mods.hand * 2}`); // 每层扩容缓存 +2 张，mods.hand 存的是层数
+  if (mods.cheatDeath) parts.push('🧯每关免死1次/摸牌-1');
   return parts.length > 0 ? parts.join(' · ') : '暂无插件';
 }

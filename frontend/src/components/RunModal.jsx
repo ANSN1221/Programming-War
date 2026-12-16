@@ -1,4 +1,4 @@
-import { RUN_STAGES, runModsSummary } from '../game/constants.js';
+import { RUN_AFFIXES, RUN_STAGES, runModsSummary } from '../game/constants.js';
 
 /*
  * 刷机模式（单机肉鸽）的关卡结算浮层：
@@ -10,6 +10,8 @@ export default function RunModal({ run, onPickUpgrade, onRestartRun, onExit }) {
   if (!run || !run.active || run.status === 'playing') return null;
   const stage = RUN_STAGES[Math.min(run.stageIndex, RUN_STAGES.length - 1)];
   const stageNo = run.stageIndex + 1;
+  const nextStage = RUN_STAGES[run.stageIndex + 1];
+  const nextAffix = RUN_AFFIXES[run.affixes?.[run.stageIndex + 1] || 'none'] || RUN_AFFIXES.none;
 
   return (
     <div className="overlay run-overlay">
@@ -29,6 +31,7 @@ export default function RunModal({ run, onPickUpgrade, onRestartRun, onExit }) {
                   className="run-choice"
                   onClick={() => onPickUpgrade(upgrade.key)}
                 >
+                  <span className="run-choice-tag">{upgrade.tag}</span>
                   <span className="run-choice-name">{upgrade.name}</span>
                   <span className="run-choice-desc">{upgrade.desc}</span>
                   {run.mods[upgrade.key] > 0 && (
@@ -37,7 +40,11 @@ export default function RunModal({ run, onPickUpgrade, onRestartRun, onExit }) {
                 </button>
               ))}
             </div>
-            <div className="overlay-sub">下一关：第 {stageNo + 1} 关「{RUN_STAGES[run.stageIndex + 1]?.name}」</div>
+            {nextStage && (
+              <div className="overlay-sub">
+                下一关：第 {stageNo + 1} 关「{nextStage.name}」 · {nextAffix.emoji} 环境「{nextAffix.name}」：{nextAffix.desc}
+              </div>
+            )}
           </>
         )}
         {run.status === 'won' && (
@@ -56,6 +63,7 @@ export default function RunModal({ run, onPickUpgrade, onRestartRun, onExit }) {
             <div className="overlay-emoji">💀</div>
             <div className="overlay-title">刷机失败</div>
             <div className="overlay-sub">倒在第 {stageNo} 关「{stage.name}」 · 已获得插件：{runModsSummary(run.mods)}</div>
+            <div className="overlay-sub">每一轮的环境词缀和插件三选一都不一样，换个思路再来一次试试</div>
             <div className="overlay-actions">
               <button type="button" className="btn primary" onClick={onRestartRun}>重新开始</button>
               <button type="button" className="btn danger" onClick={onExit}>返回主菜单</button>

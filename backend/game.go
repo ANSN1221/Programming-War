@@ -20,9 +20,28 @@ const (
 	cardBreak      = "break"
 	cardLoop       = "loop"
 	cardCopy       = "copy"
+	cardReverse    = "reverse"
+	cardSkip       = "skip"
+	cardMirror     = "mirror"
 )
 
-var cardKeys = []string{cardReset, cardFlip, cardAttack, cardPrevAttack, cardShr, cardSwap, cardBreak, cardLoop, cardCopy}
+var cardKeys = []string{cardReset, cardFlip, cardAttack, cardPrevAttack, cardShr, cardSwap, cardBreak, cardLoop, cardCopy, cardReverse, cardSkip, cardMirror}
+
+// cardWeights 是抽牌权重，与前端 constants.js 的 CARD_WEIGHTS 保持一致。
+var cardWeights = map[string]int{
+	cardReset:      4,
+	cardFlip:       2,
+	cardAttack:     4,
+	cardPrevAttack: 3,
+	cardShr:        2,
+	cardSwap:       2,
+	cardBreak:      2,
+	cardLoop:       2,
+	cardCopy:       2,
+	cardReverse:    2,
+	cardSkip:       2,
+	cardMirror:     2,
+}
 
 // cardCost 是每张牌占用的「时钟周期」费用，与前端 constants.js 的 CARD_TYPES[].cost 一致。
 var cardCosts = map[string]int{
@@ -35,6 +54,9 @@ var cardCosts = map[string]int{
 	cardBreak:      1,
 	cardLoop:       1,
 	cardCopy:       2,
+	cardReverse:    1,
+	cardSkip:       2,
+	cardMirror:     2,
 }
 
 /* 程序语言角色 key，与前端 constants.js 的 ROLES 一致 */
@@ -177,7 +199,9 @@ type gamePlayer struct {
 	Left     bool // 对局中离开 / 断开，保留座位用于展示阵亡状态
 	Flash    string
 	Shield   bool   // ⛔ 断点护盾：本回合第一次受到伤害时抵消
+	Mirror   bool   // 🪞 反弹：本回合第一次受到的攻击/逆袭/右移伤害原样弹回给对方
 	Loop     bool   // 🔂 死循环标记：下回合开始按最低位（奇数血）判定是否跳过摸牌
+	SkipOnce bool   // ⏭️ 跳过卡标记：下回合开始跳过摸牌
 	Role     string // 程序语言角色（被动技能）
 	Identity string // 身份暗牌局身份（仅 4 人身份局有值）
 }
@@ -294,7 +318,18 @@ func (g *Game) allAliveReady() bool {
 }
 
 func randomCard() string {
-	return cardKeys[rand.Intn(len(cardKeys))]
+	total := 0
+	for _, key := range cardKeys {
+		total += cardWeights[key]
+	}
+	roll := rand.Intn(total)
+	for _, key := range cardKeys {
+		roll -= cardWeights[key]
+		if roll < 0 {
+			return key
+		}
+	}
+	return cardKeys[len(cardKeys)-1]
 }
 
 /* ===== 发牌与回合 ===== */
@@ -317,6 +352,7 @@ func (h *Hub) startRoundLocked(room *Room, g *Game) {
 		p.Flash = ""
 		p.Ready = false
 		p.Shield = false
+		p.Mirror = false
 		if p.Alive && !p.Left {
 			aliveSeats = append(aliveSeats, p.SeatID)
 		}
@@ -335,6 +371,15 @@ func (h *Hub) startRoundLocked(room *Room, g *Game) {
 		} else {
 			notices = append(notices, fmt.Sprintf("🔂 %s 血量是偶数，跳出了死循环", p.name()))
 		}
+	}
+	// 跳过卡判定：被贴的人本回合跳过摸牌（判定一次后标记消失）
+	for _, p := range g.Players {
+		if p == nil || !p.Alive || p.Left || !p.SkipOnce {
+			continue
+		}
+		p.SkipOnce = false
+		skipDraw[p.SeatID] = true
+		notices = append(notices, fmt.Sprintf("⏭️ %s 被跳过卡命中，本回合跳过摸牌", p.name()))
 	}
 	g.RoundNotice = strings.Join(notices, "；")
 	g.FirstSeatID = 0
@@ -532,6 +577,7 @@ func (h *Hub) runResolve(room *Room, g *Game) bool {
 	for _, p := range g.Players {
 		p.PlayArea = nil
 		p.Shield = false
+		p.Mirror = false
 	}
 	h.broadcastGameLocked(room, g)
 	h.mu.Unlock()
@@ -699,7 +745,9 @@ func (g *Game) stateFor(seatID int) *GameStateView {
 			Flash:     p.Flash,
 			Ready:     p.Ready,
 			Shield:    p.Shield,
+			Mirror:    p.Mirror,
 			Loop:      p.Loop,
+			SkipOnce:  p.SkipOnce,
 			Role:      p.Role,
 			Identity:  identityForView(p, seatID, g.Phase),
 		})
@@ -806,7 +854,7 @@ func previewTargetID(players []*gamePlayer, ownerID int, card string, prevCard s
 	}
 	var target *int
 	switch eff {
-	case cardAttack, cardShr, cardSwap, cardLoop:
+	case cardAttack, cardShr, cardSwap, cardLoop, cardSkip:
 		target = nextAliveSeat(players, ownerID, 1)
 	case cardPrevAttack:
 		target = nextAliveSeat(players, ownerID, -1)
@@ -1002,6 +1050,48 @@ func applyCard(players []*gamePlayer, ownerID int, card string, prevCard string)
 		target.Loop = true
 		outcome.Effect = fmt.Sprintf("%s 🔂 给 %s 贴上死循环（下回合开始若为奇数血将跳过摸牌）", owner.name(), target.name())
 
+	case card == cardSkip:
+		tid := nextAliveSeat(players, ownerID, 1)
+		if tid == nil {
+			outcome.TargetID = nil
+			outcome.Effect = "没有可贴跳过卡的目标"
+			break
+		}
+		outcome.TargetID = tid
+		target := players[*tid]
+		if target.SkipOnce {
+			outcome.Effect = fmt.Sprintf("%s 已经被贴过跳过卡了，这张重复了", target.name())
+			break
+		}
+		target.SkipOnce = true
+		outcome.Effect = fmt.Sprintf("%s ⏭️ 给 %s 贴上跳过卡（下回合跳过摸牌）", owner.name(), target.name())
+
+	case card == cardReverse:
+		before := bitsToString(owner.Bits)
+		oldHP := bitValue(owner.Bits)
+		for i := range owner.Bits {
+			if owner.Bits[i] == 1 {
+				owner.Bits[i] = 0
+			} else {
+				owner.Bits[i] = 1
+			}
+		}
+		newHP := bitValue(owner.Bits)
+		outcome.Effect = fmt.Sprintf("%s 🔃 反转：%s → %s（15 − %d = %d 分）", owner.name(), before, bitsToString(owner.Bits), oldHP, newHP)
+		flashType := "hurt"
+		if newHP > oldHP {
+			flashType = "heal"
+		}
+		outcome.Flash = &cardFlash{SeatID: ownerID, Type: flashType}
+
+	case card == cardMirror:
+		if owner.Mirror {
+			outcome.Effect = fmt.Sprintf("%s 的反弹已在生效中，这张重复了", owner.name())
+		} else {
+			owner.Mirror = true
+			outcome.Effect = fmt.Sprintf("%s 🪞 架起反弹：本回合第一次受到攻击/逆袭/右移时伤害原样弹回", owner.name())
+		}
+
 	case card == cardSwap:
 		tid := nextAliveSeat(players, ownerID, 1)
 		if tid == nil {
@@ -1038,6 +1128,22 @@ func applyCard(players []*gamePlayer, ownerID int, card string, prevCard string)
 			outcome.Flash = &cardFlash{SeatID: *tid, Type: "heal"}
 			break
 		}
+		if target.Mirror {
+			target.Mirror = false
+			if owner.Shield {
+				owner.Shield = false
+				outcome.Effect = fmt.Sprintf("%s ⏩ 对 %s 执行右移，被 🪞 反弹，但 %s 自己的 ⛔ 断点把反弹挡掉了（%s）", owner.name(), target.name(), owner.name(), before)
+				outcome.Flash = &cardFlash{SeatID: *tid, Type: "heal"}
+				break
+			}
+			aBefore := bitsToString(owner.Bits)
+			aHP := bitValue(owner.Bits)
+			newA := aHP / 2
+			owner.Bits = bitsFromValue(newA)
+			outcome.Effect = fmt.Sprintf("%s ⏩ %s：被 🪞 反弹，右移落回 %s 自己头上（%s → %s，掉 %d 分）", owner.name(), target.name(), owner.name(), aBefore, bitsToString(owner.Bits), aHP-newA)
+			outcome.Flash = &cardFlash{SeatID: ownerID, Type: "hurt"}
+			break
+		}
 		oldHP := bitValue(target.Bits)
 		newHP := oldHP / 2
 		target.Bits = bitsFromValue(newHP)
@@ -1066,6 +1172,28 @@ func applyCard(players []*gamePlayer, ownerID int, card string, prevCard string)
 			target.Shield = false
 			outcome.Effect = fmt.Sprintf("%s %s %s：被 ⛔ 断点拦截，伤害无效（%s）", owner.name(), arrow, target.name(), before)
 			outcome.Flash = &cardFlash{SeatID: *tid, Type: "heal"}
+			break
+		}
+		if target.Mirror {
+			target.Mirror = false
+			ridx := indexOfBit(target.Bits, 1)
+			if owner.Role == roleC {
+				ridx = lastIndexOfBit(target.Bits, 1)
+			}
+			if ridx < 0 {
+				outcome.Effect = fmt.Sprintf("%s 没有亮着的灯，反弹落空", target.name())
+				break
+			}
+			if owner.Shield {
+				owner.Shield = false
+				outcome.Effect = fmt.Sprintf("%s %s %s：被 🪞 反弹，但 %s 自己的 ⛔ 断点把反弹挡掉了（%s）", owner.name(), arrow, target.name(), owner.name(), before)
+				outcome.Flash = &cardFlash{SeatID: *tid, Type: "heal"}
+				break
+			}
+			aBefore := bitsToString(owner.Bits)
+			owner.Bits[ridx] = 0
+			outcome.Effect = fmt.Sprintf("%s %s %s：被 🪞 反弹，伤害弹回给 %s（%s → %s）", owner.name(), arrow, target.name(), owner.name(), aBefore, bitsToString(owner.Bits))
+			outcome.Flash = &cardFlash{SeatID: ownerID, Type: "hurt"}
 			break
 		}
 		idx := indexOfBit(target.Bits, 1)
