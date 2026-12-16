@@ -83,8 +83,8 @@ func TestDisconnectDuringGameKeepsSeatForResume(t *testing.T) {
 		t.Fatalf("expected same seat after resume: got %v want %d", start2.MySeatID, *aliceStart.MySeatID)
 	}
 	state2 := readGameStateUntil(t, alice2, isPlanRound(1))
-	if len(state2.MyHand) != gameDrawPerRound {
-		t.Fatalf("expected hand preserved after resume, got %+v", state2.MyHand)
+	if want := drawsForRole(state2.Players[state2.MySeatID].Role); len(state2.MyHand) != want {
+		t.Fatalf("expected %d cards preserved after resume (role %s), got %+v", want, state2.Players[state2.MySeatID].Role, state2.MyHand)
 	}
 
 	// 重连后仍可正常操作：插一张牌，对方能看到
