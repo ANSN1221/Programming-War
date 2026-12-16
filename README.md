@@ -145,7 +145,7 @@ go run .              # 默认监听 :8080；可用 -addr 127.0.0.1:9000 或环�
   - 📋 **复制卡**（2 费）：重复自己出牌区里上一张非复制牌的效果（`buildPrevCardMap`），第一张空放。
 - **AI 同步**：`ai.js` 会按周期预算选牌、评估护盾 / 死循环 / 右移 / 交换 / 复制；困难难度只要下一张有正收益就一路爆发到周期用光。
 - **界面**：手牌左上角 ⚡ 费用角标（周期不够的牌自动置灰）、座位面板 `⚡ 已用/上限`、断点与死循环状态标签、规则弹窗更新为九张牌并加「三个新机制」说明、代码终端主题补 5 枚新图标。
-- **测试**：P1 新增 8 条前端单测（右移 / 交换 / 断点拦截 / 死循环 / 复制 / 周期 / 预览 + 倒置致命警告），后端新增 `TestNewCardsRules`、`TestLoopJudgementSkipsDrawWhenOdd`、`TestInsertRespectsClockCycles`（前端全量现为 57 条）。
+- **测试**：P1 新增 8 条前端单测（右移 / 交换 / 断点拦截 / 死循环 / 复制 / 周期 / 预览 + 倒置致命警告），后端新增 `TestNewCardsRules`、`TestLoopJudgementSkipsDrawWhenOdd`、`TestInsertRespectsClockCycles`（前端全量现为 58 条）。
 
 ## 程序语言角色（P2）
 
@@ -160,7 +160,7 @@ go run .              # 默认监听 :8080；可用 -addr 127.0.0.1:9000 或环�
 | 🗄️ SQL | 重设卡、倒置卡 0 费（不耗周期） | `cardCost(cardKey, role)` |
 | λ Haskell | 手牌上限 +2（最多存 10 张） | `handCap(role)` / 后端 `startRoundLocked` |
 
-前后端规则一一对应（`logic.js` ↔ `game.go`），预览、AI 评估（`ai.js` 按角色折扣算费用）、快照字段 `role` 全部同步；测试：P2 新增 3 条前端角色被动单测，身份局 AI 队友识别 1 条（前端全量 57 条），后端新增 `TestRolePassives`。
+前后端规则一一对应（`logic.js` ↔ `game.go`），预览、AI 评估（`ai.js` 按角色折扣算费用）、快照字段 `role` 全部同步；测试：P2 新增 3 条前端角色被动单测，身份局 AI 队友识别 1 条（前端全量 58 条），后端新增 `TestRolePassives`。
 
 ## 身份暗牌局与刷机模式（P3）
 
@@ -188,3 +188,9 @@ go run .              # 默认监听 :8080；可用 -addr 127.0.0.1:9000 或环�
 - 每过一关三选一拿一个插件（`RUN_UPGRADES`，最多叠 2 层，精简指令集限 1 次）：⚡ 超频供电（周期 +1）、📡 加宽总线（每回合多摸 1 张）、🧠 扩容缓存（手牌上限 +2）、🔩 精简指令集（所有 2 费牌变 1 费）。插件只作用于人类玩家，通过 `createLocalDriver({ mods })` 注入 `bonusCycles / bonusDraw / bonusHand / discount2`，公式在 `logic.js` 的 `cyclesMax / drawCount / handCap / cardCost` 中生效。
 - 失败即本轮结束（可重新开始），通关 5 关后结算；对局顶部有 `run-banner` 显示当前关卡与已拿插件，结算浮层 `RunModal` 负责奖励三选一 / 通关 / 失败。
 - 测试：前端 `p3.test.js` 插件 5 条（三选一、叠层上限、加成进公式、关卡表、驱动注入）。
+
+## 模拟玩家体验修复
+
+- 昵称持久化：主菜单改名 / 进房 / 开刷机都会写入 `localStorage`（`bw_player_name`），刷新页面不再丢。
+- 刷机插件「🧠 扩容缓存」每层实际生效 +2 张手牌（`bonusHand = mods.hand * 2`，与文案一致），横幅显示「手牌上限+N」。
+- 身份局结算战报不再写死「你赢了 / 被淘汰」，而是按获胜阵营输出「对局结束：X 阵营获胜，你赢了 / 你没赢（第 N 回合）」。

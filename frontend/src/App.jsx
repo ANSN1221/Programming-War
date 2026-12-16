@@ -37,7 +37,7 @@ import { AI_LEVELS, AI_LEVEL_LABELS, loadAiLevel, saveAiLevel } from './game/ai.
 import { loadStats, recordResult, saveStats } from './game/stats.js';
 import { makeExecLogEntry, makeResultLogEntry } from './game/log.js';
 import { useLobbyChat } from './net/lobbyChat.js';
-import { createDefaultName, normalizeName } from './net/identity.js';
+import { loadPlayerName, normalizeName, savePlayerName } from './net/identity.js';
 import { buildMemberSeats, createSeats, fillWithBots, getSeatPosition } from './rooms.js';
 
 const noopSubscribe = () => () => {};
@@ -121,7 +121,7 @@ export default function App() {
   const [seats, setSeats] = useState([]);
   const [driver, setDriver] = useState(null);
   const [isOnlineGame, setIsOnlineGame] = useState(false);
-  const [playerName, setPlayerName] = useState(createDefaultName);
+  const [playerName, setPlayerName] = useState(loadPlayerName);
   // 首次进入自动弹出「新手引导」（看完一次后记在 localStorage，之后只在菜单/对局里点按钮打开）
   const [guideSeen, setGuideSeen] = useState(() => {
     try {
@@ -369,6 +369,7 @@ export default function App() {
     SFX.resume();
     SFX.click();
     setPlayerName(next);
+    savePlayerName(next);
     return true;
   }
 
@@ -377,6 +378,7 @@ export default function App() {
     SFX.click();
     const finalName = normalizeName(rawName) || playerName;
     setPlayerName(finalName);
+    savePlayerName(finalName);
     setRoomSize(size);
     setSeats(createSeats(size, finalName));
     setIsOnlineGame(false);
@@ -442,6 +444,7 @@ export default function App() {
     resultRecordedRef.current = false;
     resetBattleLog();
     setPlayerName(finalName);
+    savePlayerName(finalName);
     setRoomSize(stage.size);
     setSeats(botSeats);
     setIsOnlineGame(false);

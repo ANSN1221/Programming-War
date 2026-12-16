@@ -77,4 +77,21 @@ describe('战报条目', () => {
     expect(lose.text).toContain('被淘汰');
     expect(makeResultLogEntry(snap(), 1)).toBeNull();
   });
+
+  it('身份局结算战报按阵营描述胜负（木马输了但人还活着，不能写被淘汰）', () => {
+    const loseAsTrojan = makeResultLogEntry(snap({
+      mode: 'identity',
+      result: { outcome: 'lose', round: 10, winner: 'virus', myIdentity: 'trojan' },
+    }), 11);
+    expect(loseAsTrojan.text).toContain('病毒阵营获胜');
+    expect(loseAsTrojan.text).toContain('你没赢');
+    expect(loseAsTrojan.text).not.toContain('被淘汰');
+
+    const winAsRoot = makeResultLogEntry(snap({
+      mode: 'identity',
+      result: { outcome: 'win', round: 8, winner: 'root', myIdentity: 'thread' },
+    }), 12);
+    expect(winAsRoot.text).toContain('主进程阵营获胜');
+    expect(winAsRoot.text).toContain('你赢了');
+  });
 });

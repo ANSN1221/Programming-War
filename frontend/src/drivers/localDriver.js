@@ -565,7 +565,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         identity: identityBag ? identityBag[seatId] : null,
         bonusCycles: isHuman && mods ? Number(mods.cycles) || 0 : 0,
         bonusDraw: isHuman && mods ? Number(mods.draw) || 0 : 0,
-        bonusHand: isHuman && mods ? Number(mods.hand) || 0 : 0,
+        bonusHand: isHuman && mods ? (Number(mods.hand) || 0) * 2 : 0, // 每层「扩容缓存」+2 张手牌上限
         discount2: Boolean(isHuman && mods && mods.discount2),
         bits: [...INITIAL_BITS],
         hand: [],

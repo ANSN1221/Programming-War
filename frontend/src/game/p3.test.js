@@ -120,7 +120,7 @@ describe('单机驱动：身份暗牌与刷机插件', () => {
     const bot = s.players.find(p => p.seatId !== s.mySeatId);
     expect(me.bonusCycles).toBe(1);
     expect(me.bonusDraw).toBe(1);
-    expect(me.bonusHand).toBe(2);
+    expect(me.bonusHand).toBe(4); // mods.hand=2 层 × 每层 +2 张
     expect(me.discount2).toBe(true);
     expect(s.myHand.length).toBe(drawCount('python') + 1);
     expect(me.handCount).toBe(drawCount('python') + 1);

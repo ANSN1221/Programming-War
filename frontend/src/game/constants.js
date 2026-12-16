@@ -262,7 +262,7 @@ export function runModsSummary(mods = {}) {
   const parts = [];
   if (mods.cycles) parts.push(`⚡周期+${mods.cycles}`);
   if (mods.draw) parts.push(`摸牌+${mods.draw}`);
-  if (mods.hand) parts.push(`手牌上限+${mods.hand}`);
+  if (mods.hand) parts.push(`手牌上限+${mods.hand * 2}`); // 每层扩容缓存 +2 张，mods.hand 存的是层数
   if (mods.discount2) parts.push('2 费牌 -1 费');
   return parts.length > 0 ? parts.join(' · ') : '暂无插件';
 }
