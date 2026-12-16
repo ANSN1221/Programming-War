@@ -1,7 +1,10 @@
 import { CARD_TYPES, MAX_PLAY, isAttackCard } from '../game/constants.js';
+import { bitScore } from '../game/ai.js';
 
-export default function GameSeat({ player, position, isMe, snapshot, onRecall, onInsert }) {
-  const panel = <PlayerPanel player={player} isMe={isMe} snapshot={snapshot} />;
+const BIT_VALUES = [8, 4, 2, 1];
+
+export default function GameSeat({ player, position, isMe, snapshot, onRecall, onInsert, preview }) {
+  const panel = <PlayerPanel player={player} isMe={isMe} snapshot={snapshot} preview={preview} />;
   const area = (
     <PlayArea
       player={player}
@@ -31,7 +34,7 @@ export default function GameSeat({ player, position, isMe, snapshot, onRecall, o
   );
 }
 
-function PlayerPanel({ player, isMe, snapshot }) {
+function PlayerPanel({ player, isMe, snapshot, preview }) {
   const classes = ['player-panel'];
   if (!isMe) classes.push('bot');
   if (!player.alive) classes.push('dead');
@@ -39,6 +42,10 @@ function PlayerPanel({ player, isMe, snapshot }) {
   if (player.flash === 'heal') classes.push('flash-heal');
   if (player.hoarder && player.alive) classes.push('hoarder');
   if (snapshot.phase === 'plan' && isMe && player.alive) classes.push('active');
+  // 选牌预览：高亮这张牌会作用到的座位（红=要掉血，绿=回血，黄=可能吃亏/无效）
+  if (snapshot.phase === 'plan' && preview && preview.targetId === player.seatId) {
+    classes.push(`preview-${preview.kind}`);
+  }
 
   const exec = snapshot.currentExec;
   if (snapshot.phase === 'resolve' && exec) {
@@ -64,13 +71,21 @@ function PlayerPanel({ player, isMe, snapshot }) {
       </div>
       <div className="bits">
         {displayBits.map((bit, index) => (
-          <span key={index} className={`bit ${bit ? 'on' : 'off'}`}>
+          <span
+            key={index}
+            className={`bit ${bit ? 'on' : 'off'}`}
+            data-val={BIT_VALUES[index]}
+            title={`这盏灯值 ${BIT_VALUES[index]} 分`}
+          >
             {bit}
           </span>
         ))}
       </div>
       <div className="handcount">
-        🃏 手牌 {player.handCount} · 已出{' '}
+        <span className="bit-total" title={`当前血量 ${bitScore(player.bits)} / 15 分`}>
+          ❤ {bitScore(player.bits)} 分
+        </span>
+        {' · '}🃏 手牌 {player.handCount} · 已出{' '}
         <span className={areaFull ? 'full' : ''}>
           {player.playArea.length}/{MAX_PLAY}
         </span>

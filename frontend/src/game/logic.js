@@ -132,3 +132,62 @@ export function applyCard(players, ownerId, cardKey, rng = Math.random) {
 
   return { players: next, effect, targetId, flash };
 }
+
+/*
+ * 选牌时的“这一下会发生什么”预览（纯函数，不改状态）。
+ * 返回 { targetId, kind: 'hurt' | 'heal' | 'risk', text, lethal? }：
+ *   targetId 用于高亮座位面板（自己或上下家）；text 直接展示在提示行。
+ */
+export function previewCardEffect(players, ownerId, cardKey) {
+  const actor = players[ownerId];
+  if (!actor || !actor.alive) return null;
+  const bits = actor.bits;
+
+  if (cardKey === 'reset') {
+    const i = bits.indexOf(0);
+    if (i < 0) return { targetId: ownerId, kind: 'risk', text: '已满血（1111），重设卡空放无效' };
+    const next = [...bits];
+    next[i] = 1;
+    const gain = 1 << i;
+    return {
+      targetId: ownerId,
+      kind: 'heal',
+      text: `点亮自己最右边灭着的灯：+${gain} 分（${bitsToString(bits)} → ${bitsToString(next)}）`,
+    };
+  }
+
+  if (cardKey === 'flip') {
+    const low0 = bits[0];
+    const low1 = bits[1];
+    if (low0 === 1 && low1 === 1) {
+      return { targetId: ownerId, kind: 'risk', text: '最右边两盏灯都亮着，翻了只会掉 1~2 分' };
+    }
+    if (low0 === 0 || low1 === 0) {
+      const text = low0 === 0 && low1 === 0
+        ? '最右边两盏灯都灭着，翻了只会回 1~2 分'
+        : '随机翻最右边两盏灯之一：可能回 1~2 分，也可能掉 1~2 分';
+      return { targetId: ownerId, kind: low0 === 0 && low1 === 0 ? 'heal' : 'risk', text };
+    }
+    return { targetId: ownerId, kind: 'risk', text: '随机翻最右边两盏灯之一' };
+  }
+
+  if (isAttackCard(cardKey)) {
+    const tid = cardKey === 'attack' ? nextAliveSeat(players, ownerId) : prevAliveSeat(players, ownerId);
+    if (tid === null) return { targetId: null, kind: 'risk', text: '没有可攻击的目标' };
+    const target = players[tid];
+    const i = target.bits.indexOf(1);
+    if (i < 0) return { targetId: tid, kind: 'risk', text: `${target.name} 没有亮着的灯` };
+    const next = [...target.bits];
+    next[i] = 0;
+    const damage = 1 << i;
+    const lethal = next.every(bit => bit === 0);
+    return {
+      targetId: tid,
+      kind: 'hurt',
+      lethal,
+      text: `将打掉 ${target.name} 的 ${damage} 分（${bitsToString(target.bits)} → ${bitsToString(next)}）${lethal ? '，直接淘汰！' : ''}`,
+    };
+  }
+
+  return null;
+}

@@ -16,6 +16,9 @@ import { createRemoteDriver } from './drivers/remoteDriver.js';
 import { createFxEngine } from './fx/fxEngine.js';
 import { SFX } from './fx/sound.js';
 import { CARD_TYPES, THINK_TIME, isAttackCard } from './game/constants.js';
+import { previewCardEffect } from './game/logic.js';
+import { AI_LEVELS, AI_LEVEL_LABELS, loadAiLevel, saveAiLevel } from './game/ai.js';
+import { loadStats, recordResult, saveStats } from './game/stats.js';
 import { useLobbyChat } from './net/lobbyChat.js';
 import { createDefaultName, normalizeName } from './net/identity.js';
 import { buildMemberSeats, createSeats, fillWithBots, getSeatPosition } from './rooms.js';
@@ -76,6 +79,11 @@ export default function App() {
   });
   // 三套主题：经典牌桌 / 液态玻璃 / 代码终端，存 localStorage['bw_theme']（与旧版一致）
   const [theme, setTheme] = useState(loadTheme);
+  // 单机机器人难度：easy 简单 / normal 普通 / hard 困难，存 localStorage['bw_ai_level']
+  const [aiLevel, setAiLevel] = useState(loadAiLevel);
+  // 本地战绩：总局数 / 胜场 / 当前连胜 / 最佳连胜 / 最近几局，存 localStorage['bw_stats']
+  const [stats, setStats] = useState(loadStats);
+  const resultRecordedRef = useRef(false);
 
   // 菜单页也保持连接，用于实时展示三个固定房间的等待玩家与满员状态；匹配/联网对局期间继续复用
   const lobby = useLobbyChat(
@@ -104,6 +112,7 @@ export default function App() {
       send: lobby.sendAction,
     });
     fxSeenRef.current = createFxSeen();
+    resultRecordedRef.current = false;
     setDriver(remoteDriver);
     setIsOnlineGame(true);
     setPhase('game');
@@ -274,9 +283,10 @@ export default function App() {
       lobby.myPlayerId ? msg.playerId === lobby.myPlayerId : msg.seatId === null || msg.seatId === undefined,
     );
     // 空位全部由本地机器人补齐 → 单机驱动；匹配到真人时由 game_start 分支改用联网驱动
-    const localDriver = createLocalDriver({ seats: botSeats, thinkTime: THINK_TIME, chat: ownChat });
+    const localDriver = createLocalDriver({ seats: botSeats, thinkTime: THINK_TIME, chat: ownChat, aiLevel });
     localDriver.start();
     fxSeenRef.current = createFxSeen();
+    resultRecordedRef.current = false;
     setSeats(botSeats);
     setIsOnlineGame(false);
     setDriver(localDriver);
@@ -297,8 +307,31 @@ export default function App() {
     SFX.resume();
     SFX.click();
     fxSeenRef.current = createFxSeen();
+    resultRecordedRef.current = false;
     driver?.restart();
   }
+
+  function handlePickAiLevel(level) {
+    SFX.click();
+    setAiLevel(level);
+    saveAiLevel(level);
+  }
+
+  /* 对局结束：把本局结果记入本地战绩（每局只记一次；再来一局/退出重进会重置标记） */
+  useEffect(() => {
+    if (phase !== 'game' || !snapshot || snapshot.phase !== 'over' || !snapshot.result) return;
+    if (resultRecordedRef.current) return;
+    resultRecordedRef.current = true;
+    setStats(prev => {
+      const next = recordResult(prev, {
+        outcome: snapshot.result.outcome,
+        round: snapshot.result.round || snapshot.round,
+        roomSize: snapshot.roomSize,
+      });
+      saveStats(next);
+      return next;
+    });
+  }, [phase, snapshot]);
 
   function handleSelectCard(index) {
     if (!driver) return;
@@ -406,6 +439,15 @@ export default function App() {
   const chatStatus = phase === 'matching' || onlineGame ? lobby.status : null;
   const chatMemberCount = phase === 'matching' || onlineGame ? lobby.members.length : 0;
 
+  // 选中手牌后的“这一下会发生什么”预览（高亮目标座位 + 提示行文案）
+  const selKey = snapshot && snapshot.phase === 'plan'
+    && snapshot.selectedCardIndex !== null && snapshot.selectedCardIndex !== undefined
+    ? snapshot.myHand[snapshot.selectedCardIndex]
+    : null;
+  const selectionPreview = snapshot && selKey
+    ? previewCardEffect(snapshot.players, snapshot.mySeatId, selKey)
+    : null;
+
   return (
     <div className={`app app--${phase}`}>
       <IconSprite />
@@ -418,6 +460,7 @@ export default function App() {
           onOpenRules={handleOpenRules}
           theme={theme}
           onCycleTheme={handleCycleTheme}
+          stats={stats}
         />
       )}
 
@@ -466,6 +509,21 @@ export default function App() {
                     ⏱️ 思考时间
                     <span className="time-value">{THINK_TIME} 秒</span>
                   </span>
+                  <span className="ai-level" role="group" aria-label="单机机器人难度">
+                    🤖 难度
+                    {AI_LEVELS.map(level => (
+                      <button
+                        key={level}
+                        type="button"
+                        className={`ai-level-btn${aiLevel === level ? ' on' : ''}`}
+                        aria-pressed={aiLevel === level}
+                        title={level === 'easy' ? '简单：机器人随机出牌' : level === 'normal' ? '普通：机器人会挑最优的牌' : '困难：机器人会算两步、会收残血'}
+                        onClick={() => handlePickAiLevel(level)}
+                      >
+                        {AI_LEVEL_LABELS[level]}
+                      </button>
+                    ))}
+                  </span>
                   <button type="button" className="btn primary" onClick={handleFillBots}>
                     🤖 进入单机模式
                   </button>
@@ -490,6 +548,7 @@ export default function App() {
                       snapshot={snapshot}
                       onRecall={handleRecallCard}
                       onInsert={handleInsertCard}
+                      preview={selectionPreview}
                     />
                   ))}
 
@@ -500,6 +559,7 @@ export default function App() {
                     canRestart={!isOnlineGame}
                     onRestart={handleRestart}
                     onExit={handleBackToMenu}
+                    stats={stats}
                   />
                 </div>
 
@@ -530,12 +590,9 @@ export default function App() {
                   <span className="footer-hint">
                     {snapshot.phase === 'waiting' && '已进入对局，等待发牌…'}
                     {snapshot.phase === 'plan' && (() => {
-                      const selKey = snapshot.selectedCardIndex !== null && snapshot.selectedCardIndex !== undefined
-                        ? snapshot.myHand[snapshot.selectedCardIndex]
-                        : null;
                       const selType = selKey ? CARD_TYPES[selKey] : null;
-                      if (selType) {
-                        return `已选 ${selType.emoji} ${selType.name}：${selType.plain} → 点自己面板前的「＋」插入`;
+                      if (selType && selectionPreview) {
+                        return `已选 ${selType.emoji} ${selType.name}：${selectionPreview.text} → 点「＋」插入`;
                       }
                       return `本回合先手：${firstPlayerName} · 先点手牌，再点「＋」插入`;
                     })()}

@@ -11,9 +11,9 @@ import {
 import {
   applyCard,
   buildResolveQueue,
-  decideAiCount,
   previewTargetId,
 } from '../game/logic.js';
+import { chooseAiPlays, normalizeAiLevel } from '../game/ai.js';
 
 const RESOLVE_LEAD_MS = 450;
 const REVEAL_MS = 1100;
@@ -34,7 +34,8 @@ const AI_JITTER_MS = 500;
  *   selectCard(index) / insertCard() / recallCard(uid) / resolveNow()
  *   sendChat(text)：联网驱动把消息发给服务端并广播，其他玩家从快照 chat 里收到；单机驱动只追加到本地
  */
-export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random }) {
+export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal' }) {
+  const level = normalizeAiLevel(aiLevel);
   const limit = Math.max(1, Math.floor(Number(thinkTime)) || THINK_TIME);
   const listeners = new Set();
   const timers = new Set();
@@ -181,11 +182,15 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     return CARD_KEYS[Math.floor(rng() * CARD_KEYS.length)];
   }
 
-  function aiInsert(player) {
+  /* 把机器人本回合选好的下一张牌（cardKey）插进出牌区：简单难度插在随机位置，普通/困难按选择顺序追加 */
+  function aiInsertCard(player, cardKey) {
     if (player.hand.length === 0 || player.playArea.length >= MAX_PLAY) return false;
-    const handIndex = Math.floor(rng() * player.hand.length);
+    let handIndex = player.hand.indexOf(cardKey);
+    if (handIndex < 0) handIndex = Math.floor(rng() * player.hand.length);
     const [card] = player.hand.splice(handIndex, 1);
-    const pos = Math.floor(rng() * (player.playArea.length + 1));
+    const pos = level === 'easy'
+      ? Math.floor(rng() * (player.playArea.length + 1))
+      : player.playArea.length;
     player.playArea.splice(pos, 0, { card, uid: ++uidCounter });
     return true;
   }
@@ -198,7 +203,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       clearTimeout(task.timerId);
       timers.delete(task.timerId);
       const bot = players[task.botSeatId];
-      if (bot && bot.alive) aiInsert(bot);
+      if (bot && bot.alive) aiInsertCard(bot, task.card);
     }
     pendingAiTasks = [];
   }
@@ -231,23 +236,24 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     const bots = players.filter(p => p.kind === 'bot' && p.alive);
     pendingAiTasks = [];
     bots.forEach((bot, botIndex) => {
-      const count = decideAiCount(bot, rng);
-      for (let k = 0; k < count; k++) {
+      // 本回合机器人要依次打出的牌（普通/困难由 ai.js 的策略挑选，简单随机）
+      const planned = chooseAiPlays({ player: bot, players, level, rng });
+      planned.forEach((cardKey, k) => {
         const base = AI_BASE_DELAY_MS
           + botIndex * AI_SEAT_STAGGER_MS
           + k * AI_CARD_STAGGER_MS
           + rng() * AI_JITTER_MS;
         const cap = Math.max(600, (timeLimit - 1.5) * 1000);
-        const task = { botSeatId: bot.seatId, done: false, timerId: null };
+        const task = { botSeatId: bot.seatId, card: cardKey, done: false, timerId: null };
         task.timerId = later(() => {
           if (task.done) return;
           task.done = true;
           const current = players[task.botSeatId];
           if (phase !== 'plan' || !current || !current.alive) return;
-          if (aiInsert(current)) publish();
+          if (aiInsertCard(current, task.card)) publish();
         }, Math.min(base, cap));
         pendingAiTasks.push(task);
-      }
+      });
     });
 
     const token = runToken;

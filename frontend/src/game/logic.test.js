@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyCard, bitsToString, buildResolveQueue, decideAiCount } from './logic.js';
+import { applyCard, bitsToString, buildResolveQueue, decideAiCount, previewCardEffect } from './logic.js';
 
 function mkPlayer(seatId, bits = [1, 1, 1, 1], extra = {}) {
   return {
@@ -109,5 +109,62 @@ describe('decideAiCount', () => {
       playArea: Array.from({ length: 5 }, (_, i) => ({ uid: i + 1, card: 'reset' })),
     });
     expect(decideAiCount(full)).toBe(0);
+  });
+});
+describe('previewCardEffect', () => {
+  it('重设卡预览：点亮最右边灭着的灯并给出分数', () => {
+    const players = [mkPlayer(0, [0, 1, 1, 1]), mkPlayer(1)]; // 1110 = 14
+    const out = previewCardEffect(players, 0, 'reset');
+    expect(out.kind).toBe('heal');
+    expect(out.targetId).toBe(0);
+    expect(out.text).toBe('点亮自己最右边灭着的灯：+1 分（1110 → 1111）');
+
+    // 0111（7 分）时最右边灭着的灯是最左边那盏，一次回 8 分
+    const low = [mkPlayer(0, [1, 1, 1, 0]), mkPlayer(1)]; // 0111 = 7
+    const outLow = previewCardEffect(low, 0, 'reset');
+    expect(outLow.text).toBe('点亮自己最右边灭着的灯：+8 分（0111 → 1111）');
+  });
+
+  it('满血时重设卡预览提示空放无效', () => {
+    const players = [mkPlayer(0), mkPlayer(1)];
+    const out = previewCardEffect(players, 0, 'reset');
+    expect(out.kind).toBe('risk');
+    expect(out.text).toContain('空放无效');
+  });
+
+  it('攻击卡预览：奇数血只掉 1 分，偶数血掉 2 分', () => {
+    const odd = [mkPlayer(0), mkPlayer(1, [1, 1, 1, 0])]; // 0111 = 7
+    const outOdd = previewCardEffect(odd, 0, 'attack');
+    expect(outOdd.targetId).toBe(1);
+    expect(outOdd.kind).toBe('hurt');
+    expect(outOdd.text).toBe('将打掉 P1 的 1 分（0111 → 0110）');
+
+    const even = [mkPlayer(0), mkPlayer(1, [0, 1, 1, 1])]; // 1110 = 14
+    const outEven = previewCardEffect(even, 0, 'attack');
+    expect(outEven.text).toBe('将打掉 P1 的 2 分（1110 → 1100）');
+  });
+
+  it('攻击卡预览：能清零时标出直接淘汰', () => {
+    const players = [mkPlayer(0), mkPlayer(1, [1, 0, 0, 0])]; // 0001 = 1
+    const out = previewCardEffect(players, 0, 'attack');
+    expect(out.lethal).toBe(true);
+    expect(out.text).toContain('直接淘汰');
+  });
+
+  it('逆袭卡预览打上家', () => {
+    const players = [mkPlayer(0), mkPlayer(1), mkPlayer(2, [0, 1, 1, 1])];
+    const out = previewCardEffect(players, 0, 'prevAttack');
+    expect(out.targetId).toBe(2);
+    expect(out.text).toContain('P2 的 2 分');
+  });
+
+  it('倒置卡预览按最右两盏灯的亮灭给出回血/掉血倾向', () => {
+    const bothOn = previewCardEffect([mkPlayer(0), mkPlayer(1)], 0, 'flip');
+    expect(bothOn.kind).toBe('risk');
+    expect(bothOn.text).toContain('只会掉 1~2 分');
+
+    const bothOff = previewCardEffect([mkPlayer(0, [0, 0, 1, 1]), mkPlayer(1)], 0, 'flip');
+    expect(bothOff.kind).toBe('heal');
+    expect(bothOff.text).toContain('只会回 1~2 分');
   });
 });

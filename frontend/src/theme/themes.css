@@ -749,3 +749,36 @@ body.theme-glass .rules-lamps .rules-lamp-dot.off {
 body.theme-glass .rules-text,
 body.theme-glass .rules-steps,
 body.theme-glass .rules-tips { color: #cbd5e1; }
+
+/* 战绩 / 难度 / 预览在另外两套主题下的配色 */
+body.theme-glass .menu-stats { color: #a9b6c9; }
+body.theme-glass .menu-stats b,
+body.theme-glass .overlay-stats { color: #fde68a; }
+body.theme-glass .ai-level { color: #a9b6c9; }
+body.theme-glass .ai-level-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #cbd5e1;
+}
+body.theme-glass .ai-level-btn.on {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.18);
+  color: #fde68a;
+}
+
+body.theme-code .menu-stats { color: var(--muted); }
+body.theme-code .menu-stats b,
+body.theme-code .overlay-stats { color: var(--accent); }
+body.theme-code .bit-total { color: var(--accent); }
+body.theme-code .ai-level { color: var(--muted); }
+body.theme-code .ai-level-btn {
+  border-radius: 6px;
+  background: var(--surface-strong);
+  border-color: var(--line-strong);
+  color: var(--muted);
+}
+body.theme-code .ai-level-btn.on {
+  border-color: var(--accent);
+  background: rgba(120, 247, 197, 0.14);
+  color: var(--accent);
+}

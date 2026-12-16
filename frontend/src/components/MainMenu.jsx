@@ -11,6 +11,7 @@ export default function MainMenu({
   onOpenRules,
   theme = 'classic',
   onCycleTheme,
+  stats,
 }) {
   const [draft, setDraft] = useState(playerName);
 
@@ -98,6 +99,13 @@ export default function MainMenu({
             </button>
           )}
         </div>
+
+        {stats && stats.games > 0 && (
+          <p className="menu-stats">
+            🏆 本地战绩：已玩 <b>{stats.games}</b> 局 · 胜 <b>{stats.wins}</b> · 当前连胜{' '}
+            <b>{stats.streak}</b> 🔥 · 最佳 <b>{stats.bestStreak}</b> 连胜
+          </p>
+        )}
 
         <p className="menu-foot">
           补齐机器人即由单机驱动开局 · 匹配真人后切换到联网驱动
