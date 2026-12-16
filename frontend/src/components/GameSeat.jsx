@@ -1,0 +1,131 @@
+import { CARD_TYPES, MAX_PLAY, isAttackCard } from '../game/constants.js';
+
+export default function GameSeat({ player, position, isMe, snapshot, onRecall, onInsert }) {
+  const panel = <PlayerPanel player={player} isMe={isMe} snapshot={snapshot} />;
+  const area = (
+    <PlayArea
+      player={player}
+      isMe={isMe}
+      snapshot={snapshot}
+      onRecall={onRecall}
+      onInsert={onInsert}
+    />
+  );
+
+  return (
+    <div className={`seat seat-${position}`}>
+      <div className="seat-inner">
+        {position === 'bottom' ? (
+          <>
+            {area}
+            {panel}
+          </>
+        ) : (
+          <>
+            {panel}
+            {area}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PlayerPanel({ player, isMe, snapshot }) {
+  const classes = ['player-panel'];
+  if (!isMe) classes.push('bot');
+  if (!player.alive) classes.push('dead');
+  if (player.flash === 'hurt') classes.push('flash-hurt');
+  if (player.flash === 'heal') classes.push('flash-heal');
+  if (player.hoarder && player.alive) classes.push('hoarder');
+  if (snapshot.phase === 'plan' && isMe && player.alive) classes.push('active');
+
+  const exec = snapshot.currentExec;
+  if (snapshot.phase === 'resolve' && exec) {
+    if (exec.ownerId === player.seatId) {
+      classes.push(isAttackCard(exec.card) ? 'attacker' : 'casting');
+    }
+    if (isAttackCard(exec.card) && exec.targetId === player.seatId && exec.ownerId !== player.seatId) {
+      classes.push('targeted');
+    }
+  }
+
+  const displayBits = [...player.bits].reverse();
+  const areaFull = player.playArea.length >= MAX_PLAY;
+
+  return (
+    <div className={classes.join(' ')} data-seat-id={player.seatId}>
+      <span className="seat-no">座位 {player.seatId}</span>
+      <div className="avatar">{player.avatar}</div>
+      <div className="pname">
+        {player.name}
+        {!player.alive && ' 💀'}
+        {player.hoarder && player.alive && <span className="hoard-tag">💤 蓄牌</span>}
+      </div>
+      <div className="bits">
+        {displayBits.map((bit, index) => (
+          <span key={index} className={`bit ${bit ? 'on' : 'off'}`}>
+            {bit}
+          </span>
+        ))}
+      </div>
+      <div className="handcount">
+        🃏 手牌 {player.handCount} · 已出{' '}
+        <span className={areaFull ? 'full' : ''}>
+          {player.playArea.length}/{MAX_PLAY}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function PlayArea({ player, isMe, snapshot, onRecall, onInsert }) {
+  const canAct = isMe && player.alive && snapshot.phase === 'plan';
+  const exec = snapshot.currentExec;
+
+  return (
+    <div className="play-area" aria-label="出牌区">
+      {player.playArea.map(item => {
+        const queueIndex = snapshot.previewQueue.findIndex(q => q.uid === item.uid);
+        const order = queueIndex >= 0 ? queueIndex + 1 : '';
+        const isCurrent = snapshot.phase === 'resolve' && exec && exec.uid === item.uid;
+        const isUsed = snapshot.phase === 'resolve' && exec && queueIndex >= 0 && queueIndex < exec.qIndex;
+        const type = CARD_TYPES[item.card];
+        const classes = ['mini-card', 'card-enter'];
+        if (isCurrent) classes.push('active');
+        if (isUsed) classes.push('used');
+        if (canAct) classes.push('recallable');
+
+        return (
+          <button
+            key={item.uid}
+            type="button"
+            className={classes.join(' ')}
+            style={{ background: type.bg }}
+            title={canAct ? `${type.name}：${type.desc}（点击收回手牌）` : `${type.name}：${type.desc}`}
+            disabled={!canAct}
+            onClick={() => onRecall(item.uid)}
+          >
+            <span className="mini-index">{order}</span>
+            <span className="mini-emoji">{type.emoji}</span>
+          </button>
+        );
+      })}
+
+      {canAct && player.playArea.length >= MAX_PLAY && (
+        <div className="mini-slot-full">已满</div>
+      )}
+      {canAct && player.playArea.length < MAX_PLAY && (
+        <button
+          type="button"
+          className="mini-slot"
+          title="把选中的手牌插入出牌区"
+          disabled={snapshot.selectedCardIndex === null}
+          onClick={onInsert}
+        >
+          +
+        </button>
+      )}
+    </div>
+  );
+}
