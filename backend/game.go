@@ -80,10 +80,13 @@ func identityCamp(identity string) string {
 func evaluateIdentityWinner(players []*gamePlayer) string {
 	alive := func(p *gamePlayer) bool { return p != nil && p.Alive && !p.Left }
 	hasRoot, hasVirus, hasTrojan := false, false, false
-	rootAlive, virusAlive, trojanAlive := false, false, false
+	rootAlive, virusAlive, trojanAlive, aliveTotal := false, false, false, 0
 	for _, p := range players {
 		if p == nil {
 			continue
+		}
+		if alive(p) {
+			aliveTotal++
 		}
 		switch p.Identity {
 		case identityRoot:
@@ -108,8 +111,8 @@ func evaluateIdentityWinner(players []*gamePlayer) string {
 		}
 		return ""
 	}
-	// 主进程已出局：场上只剩木马一人则木马胜，否则病毒阵营胜
-	if trojanAlive && !virusAlive {
+	// 主进程已出局：场上只剩木马一人（其他三人全出局）则木马胜，否则病毒阵营胜（立即结算，与前端一致）
+	if trojanAlive && aliveTotal == 1 {
 		return identityTrojan
 	}
 	return identityVirus

@@ -49,4 +49,3 @@ export const PW_ICON_SYMBOLS = {
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"/>'
 };
 
-export const PW_ICON_IDS = Object.keys(PW_ICON_SYMBOLS);

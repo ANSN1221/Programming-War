@@ -11,6 +11,7 @@ import {
 } from '../game/constants.js';
 import {
   applyCard,
+  bitValue,
   buildPrevCardMap,
   buildResolveQueue,
   cardCost,
@@ -22,7 +23,6 @@ import {
   previewTargetId,
 } from '../game/logic.js';
 import { chooseAiPlays, normalizeAiLevel } from '../game/ai.js';
-import { bitValue } from '../game/logic.js';
 
 const RESOLVE_LEAD_MS = 450;
 const REVEAL_MS = 1100;
@@ -33,6 +33,8 @@ const AI_BASE_DELAY_MS = 550;
 const AI_SEAT_STAGGER_MS = 400;
 const AI_CARD_STAGGER_MS = 600;
 const AI_JITTER_MS = 500;
+// 身份局里人类出局后进入观战：每回合等机器人自动出牌约 1.4 秒就直接结算，不用干等整段思考时间
+const SPECTATE_AUTO_RESOLVE_MS = 1400;
 
 /*
  * 单机驱动：补齐机器人后由它负责发牌、倒计时、机器人决策、逐张结算与胜负判定。
@@ -348,6 +350,14 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       }
     }, 1000);
     timers.add(countdownId);
+
+    // 身份局人类已出局：本轮已由 checkGameOver 放行继续，这里安排机器人自动结算，避免每回合等 15~30 秒
+    const me = players[mySeatId];
+    if (mode === 'identity' && me && !me.alive) {
+      later(() => {
+        if (phase === 'plan') beginResolve();
+      }, SPECTATE_AUTO_RESOLVE_MS / resolveSpeed);
+    }
   }
 
   function flashPlayer(seatId, type) {

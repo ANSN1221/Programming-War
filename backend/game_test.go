@@ -287,7 +287,6 @@ func TestApplyCardRules(t *testing.T) {
 	}
 }
 
-
 func TestNewCardsRules(t *testing.T) {
 	newPlayers := func() []*gamePlayer {
 		players := make([]*gamePlayer, 2)
@@ -401,7 +400,6 @@ func TestInsertRespectsClockCycles(t *testing.T) {
 	}
 }
 
-
 func TestRolePassives(t *testing.T) {
 	// 周期：汇编 4，其余 3；SQL 的重设/倒置 0 费
 	if cyclesMax(roleASM) != 4 || cyclesMax(rolePython) != 3 {
@@ -466,6 +464,8 @@ func TestIdentityMode(t *testing.T) {
 		{"root alive & virus alive", []*gamePlayer{mk(identityRoot, true), mk(identityThread, true), mk(identityVirus, true), mk(identityTrojan, false)}, ""},
 		{"root dead, virus alive, trojan alive", []*gamePlayer{mk(identityRoot, false), mk(identityThread, false), mk(identityVirus, true), mk(identityTrojan, true)}, identityVirus},
 		{"root dead, only trojan left", []*gamePlayer{mk(identityRoot, false), mk(identityThread, false), mk(identityVirus, false), mk(identityTrojan, true)}, identityTrojan},
+		{"root dead, trojan & thread alive", []*gamePlayer{mk(identityRoot, false), mk(identityThread, true), mk(identityVirus, false), mk(identityTrojan, true)}, identityVirus},
+		{"root dead, only thread left", []*gamePlayer{mk(identityRoot, false), mk(identityThread, true), mk(identityVirus, false), mk(identityTrojan, false)}, identityVirus},
 		{"root dead, trojan dead, virus dead", []*gamePlayer{mk(identityRoot, false), mk(identityThread, true), mk(identityVirus, false), mk(identityTrojan, false)}, identityVirus},
 	}
 	for _, c := range cases {
@@ -545,5 +545,92 @@ func TestIdentityMode(t *testing.T) {
 	}
 	if r := g.stateFor(threadSeat).Result; r == nil || r.Outcome != "win" {
 		t.Fatalf("thread should share root camp win, got %+v", r)
+	}
+}
+
+// TestIdentityModeFourPlayerRoom 走完整 WebSocket 流程：4 人进 4 人房自动开局 → 身份局；
+// 每份快照只暴露自己的身份、4 个座位身份互不相同；3 人离开后剩下的玩家收到结束快照并公开全员身份。
+func TestIdentityModeFourPlayerRoom(t *testing.T) {
+	server := newTestServer(t)
+	const n = 4
+	conns := make([]*websocket.Conn, n)
+	for i := 0; i < n; i++ {
+		conns[i] = dialTestClient(t, server)
+		readUntil(t, conns[i], OutWelcome)
+	}
+	for i := 0; i < n; i++ {
+		sendTestMsg(t, conns[i], Inbound{Type: InJoin, RoomSize: n, Name: "身份玩家" + strconv.Itoa(i)})
+		readUntil(t, conns[i], OutJoined)
+	}
+	for i := 0; i < n; i++ {
+		readUntil(t, conns[i], OutGameStart)
+	}
+
+	ownByIdentity := map[string]bool{}
+	for i := 0; i < n; i++ {
+		st := readGameStateUntil(t, conns[i], isPlanRound(1))
+		if st.Mode != modeIdentity {
+			t.Fatalf("client %d expected identity mode, got %q", i, st.Mode)
+		}
+		if len(st.Players) != n {
+			t.Fatalf("client %d expected %d players, got %d", i, n, len(st.Players))
+		}
+		myIdentity := ""
+		for _, p := range st.Players {
+			if p.SeatID == st.MySeatID {
+				if p.Identity == "" {
+					t.Fatalf("client %d should see own identity", i)
+				}
+				myIdentity = p.Identity
+			} else if p.Identity != "" {
+				t.Fatalf("client %d should NOT see seat %d identity during game, got %q", i, p.SeatID, p.Identity)
+			}
+		}
+		if !strings.Contains(strings.Join(identityKeys, ","), myIdentity) {
+			t.Fatalf("client %d got unknown identity %q", i, myIdentity)
+		}
+		ownByIdentity[myIdentity] = true
+	}
+	if len(ownByIdentity) != n {
+		t.Fatalf("4 seats should carry 4 distinct identities, got %v", ownByIdentity)
+	}
+
+	// 3 人离开，只剩 conns[0]
+	for i := 1; i < n; i++ {
+		sendTestMsg(t, conns[i], Inbound{Type: InLeave})
+		_ = conns[i].Close()
+	}
+	over := readGameStateUntil(t, conns[0], func(s *GameStateView) bool {
+		return s.Phase == phaseOver && s.Result != nil
+	})
+	if over.Result.Winner == "" || over.Result.MyIdentity == "" || len(over.Result.Identities) != n {
+		t.Fatalf("unexpected identity result: %+v", over.Result)
+	}
+	// 主进程一死就立即结算，所以胜方取决于离开顺序：校验结果自洽（胜方合法、个人胜负与阵营一致）
+	if over.Result.Winner != identityRoot && over.Result.Winner != identityVirus && over.Result.Winner != identityTrojan {
+		t.Fatalf("unexpected winner %q in %+v", over.Result.Winner, over.Result)
+	}
+	wantOutcome := "lose"
+	if identityCamp(over.Result.MyIdentity) == over.Result.Winner {
+		wantOutcome = "win"
+	}
+	if over.Result.Outcome != wantOutcome {
+		t.Fatalf("outcome for %s should be %s (winner %s), got %+v", over.Result.MyIdentity, wantOutcome, over.Result.Winner, over.Result)
+	}
+	for seat, id := range over.Result.Identities {
+		var pv *GamePlayerView
+		for i := range over.Players {
+			if strconv.Itoa(over.Players[i].SeatID) == seat {
+				pv = &over.Players[i]
+			}
+		}
+		if pv == nil || pv.Identity != id {
+			t.Fatalf("identities map disagrees with revealed players: seat %s map=%s player=%+v", seat, id, pv)
+		}
+	}
+	for _, p := range over.Players {
+		if p.Identity == "" {
+			t.Fatalf("identity should be revealed after game over, seat %d empty", p.SeatID)
+		}
 	}
 }
