@@ -34,6 +34,9 @@ Programming-War/
 
 - **双击根目录 `index.html`**：会跳转到 `frontend/dist/index.html`（单文件构建产物，已随仓库提交，可直接用 `file://` 打开）。此时单机模式完整可用；联网会连本机 `ws://127.0.0.1:8080/ws`，需要先在 `backend/` 里启动 Go 后端（见下）。
 - **后端同源访问（推荐联网时使用）**：启动后端后打开 `http://127.0.0.1:8080/`，页面与 `/ws` 由同一个 Go 进程提供，无需额外反代。
+- **GitHub Pages 离线版（在线直接玩单机）**：<https://badhope.github.io/Programming-War/> 。由 `.github/workflows/pages.yml` 在 push `main` 后自动构建并发布 `frontend/dist`（单文件页面 + 图标），纯静态、不需要服务器。页面识别到 `*.github.io` 后会跳过 WebSocket 连接并在主菜单/匹配页提示「离线版 · 仅单机模式」，经典单机、4 人身份局单机、刷机模式全部可用；真人联机仍需运行 Go 后端。
+  - 上游 `ANSN1221/Programming-War` 未启用 Pages，workflow 里用 `github.repository == 'badhope/Programming-War'` 做了保护，上游只会跳过不会报错；
+  - 重新发布：把最新 `main` 推到 fork（`git push fork main:main`，fork 需要开了 Settings → Pages → Source: GitHub Actions），或手动触发 `Deploy GitHub Pages（离线版）` workflow。
 
 ```bash
 cd backend
