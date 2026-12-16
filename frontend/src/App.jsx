@@ -13,6 +13,7 @@ import GameGuide from './components/GameGuide.jsx';
 import { IconSprite } from './theme/Icon.jsx';
 import { THEME_LABELS, NEXT_THEME, applyTheme, loadTheme, saveTheme } from './theme/themes.js';
 import ChatBox from './components/ChatBox.jsx';
+import { isOfflineHosting } from './net/lobbyChat.js';
 import { createLocalDriver } from './drivers/localDriver.js';
 import { createRemoteDriver } from './drivers/remoteDriver.js';
 import { createFxEngine } from './fx/fxEngine.js';
@@ -160,6 +161,8 @@ export default function App() {
   // 刷机模式（单机肉鸽）：null 表示不在刷机模式
   const [run, setRun] = useState(null);
 
+  // GitHub Pages 等静态托管没有后端，只提供单机玩法（不建 WebSocket 连接）
+  const offlineOnly = isOfflineHosting();
   // 菜单页也保持连接，用于实时展示三个固定房间的等待玩家与满员状态；匹配/联网对局期间继续复用
   const lobby = useLobbyChat(
     phase === 'menu' || phase === 'matching' || (phase === 'game' && isOnlineGame),
@@ -717,6 +720,7 @@ export default function App() {
           onCycleTheme={handleCycleTheme}
           onStartRun={handleStartRun}
           stats={stats}
+          offlineOnly={offlineOnly}
         />
       )}
 
@@ -748,6 +752,12 @@ export default function App() {
                             {roomSize} 人房 · 已就绪 {matchingReadyCount}/{seats.length}
                             <br />
                             补齐机器人可直接开局
+                            {offlineOnly && (
+                              <>
+                                <br />
+                                当前是离线版页面，真人匹配不可用：直接点下方「🤖 进入单机模式」开局
+                              </>
+                            )}
                           </div>
                         </>
                       )}

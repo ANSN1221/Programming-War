@@ -8,6 +8,11 @@ const DEFAULT_WS_PORT = 8080;
  * - http(s) 页面走同源 /ws：开发/预览时由 Vite 代理到 Go 后端，正式部署时由 Go 后端直接托管前端（同源）
  * - file:// 单文件打开时没有同源服务，默认连本机 Go 后端（可用 VITE_LOBBY_WS_URL 覆盖）
  */
+/* GitHub Pages 等纯静态托管：没有 Go 后端，跳过联网连接，只保留单机模式 */
+export function isOfflineHosting() {
+  return typeof window !== 'undefined' && /\.github\.io$/i.test(window.location.hostname);
+}
+
 export function resolveLobbyUrl() {
   const override = import.meta.env.VITE_LOBBY_WS_URL;
   if (override) return override;
@@ -79,6 +84,12 @@ export function useLobbyChat(active, roomSize, playerName = '玩家') {
     setGame(null);
     setError('');
     setStatus('connecting');
+
+    if (isOfflineHosting()) {
+      // 静态托管没有后端：不建连接、不重试
+      setStatus('offline');
+      return undefined;
+    }
 
     let closedByUs = false;
     let retryTimer = null;

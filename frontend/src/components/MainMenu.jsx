@@ -13,6 +13,7 @@ export default function MainMenu({
   onCycleTheme,
   onStartRun,
   stats,
+  offlineOnly = false,
 }) {
   const [draft, setDraft] = useState(playerName);
 
@@ -35,7 +36,11 @@ export default function MainMenu({
       <div className="menu-panel">
         <div className="menu-kicker">🃏 二进制卡牌对战</div>
         <h1 className="menu-title">比特牌局</h1>
-        <p className="menu-sub">选择一个房间开始匹配，空位补齐机器人即可开局</p>
+        <p className="menu-sub">
+          {offlineOnly
+            ? '离线版（GitHub Pages）· 仅单机模式可玩：点任意人数房间 → 进入单机模式开局'
+            : '选择一个房间开始匹配，空位补齐机器人即可开局'}
+        </p>
 
         <form className="name-form" onSubmit={handleSaveName}>
           <label className="name-label" htmlFor="player-name">昵称</label>
@@ -60,7 +65,9 @@ export default function MainMenu({
             const info = roomInfoBySize.get(room.size);
             const waitingMembers = info?.members || [];
             const isFull = Boolean(info?.full);
-            const statusText = !info
+            const statusText = offlineOnly
+              ? '离线版房间 · 用机器人补齐即可开局'
+              : !info
               ? ''
               : isFull
                 ? '🔒 房间人数已满'
@@ -79,7 +86,7 @@ export default function MainMenu({
                 <span className="room-unit">人房</span>
                 <span className="room-desc">{room.desc}</span>
                 <span className="room-status">{statusText}</span>
-                <span className="room-go">{isFull ? '已满' : '进入匹配 →'}</span>
+                <span className="room-go">{offlineOnly ? '开始单机 →' : isFull ? '已满' : '进入匹配 →'}</span>
               </button>
             );
           })}
@@ -119,7 +126,9 @@ export default function MainMenu({
         )}
 
         <p className="menu-foot">
-          补齐机器人即由单机驱动开局 · 匹配真人后切换到联网驱动
+          {offlineOnly
+            ? '离线版页面没有后端：单机模式与刷机模式完整可用，真人联机需运行 Go 后端'
+            : '补齐机器人即由单机驱动开局 · 匹配真人后切换到联网驱动'}
         </p>
       </div>
     </div>

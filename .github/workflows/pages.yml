@@ -1,0 +1,55 @@
+name: Deploy GitHub Pages（离线版）
+
+# 把单机可玩的离线版（frontend/dist 单文件页面）发布到 GitHub Pages。
+# 上游仓库（ANSN1221/Programming-War）没有启用 Pages：非 badhope fork 时整个流程直接跳过，不会报红。
+# fork（badhope/Programming-War）在 Settings → Pages 选择 Source: GitHub Actions 后，push main 即自动发布。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'badhope/Programming-War'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: 组装 Pages 站点（单文件页面 + 图标）
+        run: |
+          mkdir -p ../_site
+          cp dist/index.html dist/favicon.svg ../_site/
+          touch ../_site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.repository == 'badhope/Programming-War'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
