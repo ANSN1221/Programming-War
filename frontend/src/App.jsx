@@ -7,6 +7,7 @@ import CenterPanel from './components/CenterPanel.jsx';
 import HandArea from './components/HandArea.jsx';
 import GameOverlay from './components/GameOverlay.jsx';
 import RulesModal from './components/RulesModal.jsx';
+import BattleLogModal from './components/BattleLogModal.jsx';
 import GameGuide from './components/GameGuide.jsx';
 import { IconSprite } from './theme/Icon.jsx';
 import { THEME_LABELS, NEXT_THEME, applyTheme, loadTheme, saveTheme } from './theme/themes.js';
@@ -15,10 +16,11 @@ import { createLocalDriver } from './drivers/localDriver.js';
 import { createRemoteDriver } from './drivers/remoteDriver.js';
 import { createFxEngine } from './fx/fxEngine.js';
 import { SFX } from './fx/sound.js';
-import { CARD_TYPES, THINK_TIME, isAttackCard } from './game/constants.js';
+import { CARD_TYPES, SPEED_OPTIONS, THINK_TIME, THINK_TIME_OPTIONS, isAttackCard } from './game/constants.js';
 import { previewCardEffect } from './game/logic.js';
 import { AI_LEVELS, AI_LEVEL_LABELS, loadAiLevel, saveAiLevel } from './game/ai.js';
 import { loadStats, recordResult, saveStats } from './game/stats.js';
+import { makeExecLogEntry, makeResultLogEntry } from './game/log.js';
 import { useLobbyChat } from './net/lobbyChat.js';
 import { createDefaultName, normalizeName } from './net/identity.js';
 import { buildMemberSeats, createSeats, fillWithBots, getSeatPosition } from './rooms.js';
@@ -53,6 +55,35 @@ function getPanelCenter(canvas, seatId) {
   };
 }
 
+/* 单机思考时间：15 / 20 / 30 秒，存 localStorage['bw_think_time'] */
+function loadThinkTime() {
+  try {
+    const n = Number(localStorage.getItem('bw_think_time'));
+    return THINK_TIME_OPTIONS.includes(n) ? n : THINK_TIME;
+  } catch {
+    return THINK_TIME;
+  }
+}
+
+/* 结算播放倍速：1× / 2× / 3×，存 localStorage['bw_speed'] */
+function loadSpeed() {
+  try {
+    const n = Number(localStorage.getItem('bw_speed'));
+    return SPEED_OPTIONS.includes(n) ? n : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/* 音效开关，存 localStorage['bw_muted'] */
+function loadMuted() {
+  try {
+    return localStorage.getItem('bw_muted') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [phase, setPhase] = useState('menu'); // menu | matching | game
   const [roomSize, setRoomSize] = useState(null);
@@ -84,6 +115,14 @@ export default function App() {
   // 本地战绩：总局数 / 胜场 / 当前连胜 / 最佳连胜 / 最近几局，存 localStorage['bw_stats']
   const [stats, setStats] = useState(loadStats);
   const resultRecordedRef = useRef(false);
+  // 单机思考时间（秒）与结算倍速、音效开关
+  const [thinkTime, setThinkTime] = useState(loadThinkTime);
+  const [speed, setSpeed] = useState(loadSpeed);
+  const [muted, setMuted] = useState(loadMuted);
+  // 本局战报（每一张牌的结算结果 + 最终结果），点「📜 战报」可回看
+  const [battleLog, setBattleLog] = useState([]);
+  const [showLog, setShowLog] = useState(false);
+  const logSeqRef = useRef(0);
 
   // 菜单页也保持连接，用于实时展示三个固定房间的等待玩家与满员状态；匹配/联网对局期间继续复用
   const lobby = useLobbyChat(
@@ -113,6 +152,8 @@ export default function App() {
     });
     fxSeenRef.current = createFxSeen();
     resultRecordedRef.current = false;
+    logSeqRef.current = 0;
+    setBattleLog([]);
     setDriver(remoteDriver);
     setIsOnlineGame(true);
     setPhase('game');
@@ -196,6 +237,9 @@ export default function App() {
       if (effectKey !== seen.effectKey) {
         seen.effectKey = effectKey;
         const fromPos = getPanelCenter(canvas, exec.ownerId);
+        // 战报：记下这张牌的结算播报（单机与联网快照通用）
+        const logEntry = makeExecLogEntry(snapshot, ++logSeqRef.current);
+        if (logEntry) setBattleLog(prev => [...prev.slice(-199), logEntry]);
 
         if (isAttackCard(exec.card)) {
           if (exec.targetId != null) {
@@ -247,6 +291,8 @@ export default function App() {
       if (!seen.resultShown) {
         seen.resultShown = true;
         const outcome = snapshot.result.outcome;
+        const resultEntry = makeResultLogEntry(snapshot, ++logSeqRef.current);
+        if (resultEntry) setBattleLog(prev => [...prev.slice(-199), resultEntry]);
         setTimeout(() => (outcome === 'win' ? SFX.win() : SFX.lose()), 260);
       }
     } else if (seen.resultShown) {
@@ -283,10 +329,17 @@ export default function App() {
       lobby.myPlayerId ? msg.playerId === lobby.myPlayerId : msg.seatId === null || msg.seatId === undefined,
     );
     // 空位全部由本地机器人补齐 → 单机驱动；匹配到真人时由 game_start 分支改用联网驱动
-    const localDriver = createLocalDriver({ seats: botSeats, thinkTime: THINK_TIME, chat: ownChat, aiLevel });
+    const localDriver = createLocalDriver({
+      seats: botSeats,
+      thinkTime,
+      chat: ownChat,
+      aiLevel,
+      speed,
+    });
     localDriver.start();
     fxSeenRef.current = createFxSeen();
     resultRecordedRef.current = false;
+    resetBattleLog();
     setSeats(botSeats);
     setIsOnlineGame(false);
     setDriver(localDriver);
@@ -301,6 +354,7 @@ export default function App() {
     setPhase('menu');
     setRoomSize(null);
     setSeats([]);
+    resetBattleLog();
   }
 
   function handleRestart() {
@@ -308,6 +362,7 @@ export default function App() {
     SFX.click();
     fxSeenRef.current = createFxSeen();
     resultRecordedRef.current = false;
+    resetBattleLog();
     driver?.restart();
   }
 
@@ -315,6 +370,42 @@ export default function App() {
     SFX.click();
     setAiLevel(level);
     saveAiLevel(level);
+  }
+
+  function handlePickThinkTime(sec) {
+    SFX.click();
+    setThinkTime(sec);
+    try {
+      localStorage.setItem('bw_think_time', String(sec));
+    } catch {
+      /* 隐私模式下忽略 */
+    }
+  }
+
+  function handleCycleSpeed() {
+    SFX.click();
+    setSpeed(prev => SPEED_OPTIONS[(SPEED_OPTIONS.indexOf(prev) + 1) % SPEED_OPTIONS.length]);
+  }
+
+  function handleToggleMute() {
+    setMuted(prev => !prev);
+  }
+
+  function handleOpenLog() {
+    SFX.resume();
+    SFX.click();
+    setShowLog(true);
+  }
+
+  function handleCloseLog() {
+    SFX.click();
+    setShowLog(false);
+  }
+
+  function resetBattleLog() {
+    logSeqRef.current = 0;
+    setBattleLog([]);
+    setShowLog(false);
   }
 
   /* 对局结束：把本局结果记入本地战绩（每局只记一次；再来一局/退出重进会重置标记） */
@@ -377,6 +468,26 @@ export default function App() {
       }
     }
   }
+
+  /* 音效开关：同步给 SFX 并记住选择 */
+  useEffect(() => {
+    SFX.setMuted(muted);
+    try {
+      localStorage.setItem('bw_muted', muted ? '1' : '0');
+    } catch {
+      /* 隐私模式下忽略 */
+    }
+  }, [muted]);
+
+  /* 倍速：驱动支持才生效（单机驱动有 setSpeed，联网驱动由服务端节奏决定） */
+  useEffect(() => {
+    if (driver && typeof driver.setSpeed === 'function') driver.setSpeed(speed);
+    try {
+      localStorage.setItem('bw_speed', String(speed));
+    } catch {
+      /* 隐私模式下忽略 */
+    }
+  }, [driver, speed]);
 
   const handleFinishGameGuide = useCallback(() => {
     setGameGuideDone(true);
@@ -505,9 +616,20 @@ export default function App() {
                 </div>
 
                 <div className="footer">
-                  <span className="time-set">
+                  <span className="ai-level" role="group" aria-label="单机思考时间">
                     ⏱️ 思考时间
-                    <span className="time-value">{THINK_TIME} 秒</span>
+                    {THINK_TIME_OPTIONS.map(sec => (
+                      <button
+                        key={sec}
+                        type="button"
+                        className={`ai-level-btn${thinkTime === sec ? ' on' : ''}`}
+                        aria-pressed={thinkTime === sec}
+                        title="仅单机模式生效；联网对局由服务端统一下发"
+                        onClick={() => handlePickThinkTime(sec)}
+                      >
+                        {sec} 秒
+                      </button>
+                    ))}
                   </span>
                   <span className="ai-level" role="group" aria-label="单机机器人难度">
                     🤖 难度
@@ -574,6 +696,28 @@ export default function App() {
                   <button type="button" className="btn" onClick={handleOpenRules}>
                     📖 规则
                   </button>
+                  <button type="button" className="btn" onClick={handleOpenLog} title="回看本局每一张牌的结算结果">
+                    📜 战报
+                  </button>
+                  {!isOnlineGame && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={handleCycleSpeed}
+                      title="结算播放倍速（仅单机）：1× / 2× / 3×，点一下切换"
+                    >
+                      ⏩ {speed}×
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={handleToggleMute}
+                    aria-label={muted ? '开启音效' : '关闭音效'}
+                    title={muted ? '音效已关，点击开启' : '音效已开，点击静音'}
+                  >
+                    {muted ? '🔇' : '🔊'}
+                  </button>
                   <button
                     type="button"
                     className="btn theme-btn"
@@ -620,6 +764,7 @@ export default function App() {
       )}
 
       {showRules && <RulesModal onClose={handleCloseRules} firstTime={!guideSeen} />}
+      {showLog && <BattleLogModal entries={battleLog} onClose={handleCloseLog} />}
     </div>
   );
 }

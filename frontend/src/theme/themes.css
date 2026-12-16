@@ -782,3 +782,28 @@ body.theme-code .ai-level-btn.on {
   background: rgba(120, 247, 197, 0.14);
   color: var(--accent);
 }
+
+/* 战报弹窗在玻璃 / 代码终端主题下的配色 */
+body.theme-glass .log-sub,
+body.theme-glass .log-empty { color: #a9b6c9; }
+body.theme-glass .log-round-title { color: #fde68a; }
+body.theme-glass .log-row {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #dbe4f0;
+}
+body.theme-glass .log-row--attack { background: rgba(239, 68, 68, 0.22); color: #fecaca; }
+body.theme-glass .log-row--heal { background: rgba(52, 211, 153, 0.2); color: #bbf7d0; }
+
+body.theme-code .log-sub,
+body.theme-code .log-empty { color: var(--dim); }
+body.theme-code .log-round-title { color: var(--accent); font-family: var(--code-font); }
+body.theme-code .log-row {
+  background: rgba(19, 36, 29, 0.8);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 6px;
+}
+body.theme-code .log-row--attack { border-color: rgba(255, 113, 133, 0.35); color: #ffc1cb; }
+body.theme-code .log-row--heal { border-color: rgba(120, 247, 197, 0.35); color: var(--text); }
+body.theme-code .log-row--me { box-shadow: inset 2px 0 0 var(--accent); }

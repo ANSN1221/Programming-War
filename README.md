@@ -124,3 +124,10 @@ go run .              # 默认监听 :8080；可用 -addr 127.0.0.1:9000 或环�
   - 困难 `hard`：在普通基础上两步贪心（会算「第一张 + 第二张」能否直接收掉残血对手）。
   - 评估口径：自己血量 × 1.15，被清零直接 −1000；每个对手 (15 − 对手血量) × 0.85；淘汰一名对手 +30；倒置卡取两种翻转结果的平均。`chooseAiPlays` 为纯函数，不修改入参。
 - 单测覆盖：`logic.test.js`（含 `previewCardEffect` 6 条）、`ai.test.js`（难度策略 8 条）、`stats.test.js`（战绩 4 条），共 29 条。
+
+## 战报与对局节奏控制（单机）
+
+- **本局战报**（`frontend/src/game/log.js` + `components/BattleLogModal.jsx`）：对局底部「📜 战报」打开本局每一张牌的结算记录，按回合分组（最新回合在最上面），攻击 / 回血 / 自用 / 胜负条目有不同配色，自己打出的牌左侧有黄色标记；数据直接来自快照里的 `currentExec + lastEffect + result`，**单机与联网通用**，退出对局或「再来一局」后清空。纯函数 `makeExecLogEntry` / `makeResultLogEntry` 有单测（`log.test.js`）。
+- **思考时间**（仅单机，`localStorage['bw_think_time']`）：匹配界面「⏱️ 思考时间」可选 15 / 20 / 30 秒（默认 20）；联网对局由服务端固定 20 秒，选择器会提示"仅单机模式生效"。
+- **结算倍速**（仅单机，`localStorage['bw_speed']`）：对局底部「⏩ 1× / 2× / 3×」循环切换；`localDriver.setSpeed()` 只缩短逐张结算的等待（亮牌 1100ms、生效 1750ms、回合间隔 600ms 同比例缩放），不改变规划阶段倒计时和规则结果。
+- **音效开关**（`localStorage['bw_muted']`）：对局底部「🔊 / 🔇」一键静音；`SFX.setMuted()` 只拦声音输出，不销毁 AudioContext，取消静音后无需再次点击解锁。

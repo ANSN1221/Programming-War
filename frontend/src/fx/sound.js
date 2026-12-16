@@ -5,6 +5,16 @@
 export const SFX = (() => {
   let ctx = null;
   let master = null;
+  let muted = false;
+
+  /* 静音开关：只拦声音输出，不拦 AudioContext 初始化（取消静音后无需再次手势解锁） */
+  function setMuted(value) {
+    muted = Boolean(value);
+  }
+
+  function isMuted() {
+    return muted;
+  }
 
   function init() {
     if (ctx) return;
@@ -23,7 +33,7 @@ export const SFX = (() => {
   }
 
   function tone({ freq = 440, dur = 0.15, type = 'sine', vol = 0.4, when = 0, slideTo = null, attack = 0.008 }) {
-    if (!ctx) return;
+    if (!ctx || muted) return;
     const t0 = ctx.currentTime + when;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
@@ -39,7 +49,7 @@ export const SFX = (() => {
   }
 
   function noise({ dur = 0.2, vol = 0.4, when = 0, filterFreq = 1800, type = 'lowpass', sweepTo = 300 }) {
-    if (!ctx) return;
+    if (!ctx || muted) return;
     const t0 = ctx.currentTime + when;
     const len = Math.floor(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -61,6 +71,8 @@ export const SFX = (() => {
 
   return {
     resume,
+    setMuted,
+    isMuted,
     click() {
       init();
       tone({ freq: 900, dur: 0.04, type: 'square', vol: 0.12 });

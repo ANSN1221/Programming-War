@@ -2644,3 +2644,40 @@ button {
   font-weight: 700;
   color: #fde68a;
 }
+
+/* ===== 战报弹窗 ===== */
+.log-sub { font-size: 12px; color: #94a3b8; }
+.log-empty {
+  padding: 18px 6px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.8;
+  color: #94a3b8;
+}
+.log-round { margin-top: 12px; }
+.log-round-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fbbf24;
+}
+.log-list { display: flex; flex-direction: column; gap: 4px; }
+.log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.5);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+.log-row--attack { background: rgba(239, 68, 68, 0.1); color: #fecaca; }
+.log-row--heal { background: rgba(52, 211, 153, 0.1); color: #bbf7d0; }
+.log-row--victory { background: rgba(251, 191, 36, 0.14); color: #fde68a; font-weight: 700; }
+.log-row--death { background: rgba(239, 68, 68, 0.16); color: #fecaca; font-weight: 700; }
+.log-row--me { box-shadow: inset 2px 0 0 #fbbf24; }
+.log-emoji { flex: 0 0 auto; }
+.log-text { min-width: 0; overflow-wrap: anywhere; }

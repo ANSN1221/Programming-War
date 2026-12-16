@@ -34,8 +34,16 @@ const AI_JITTER_MS = 500;
  *   selectCard(index) / insertCard() / recallCard(uid) / resolveNow()
  *   sendChat(text)：联网驱动把消息发给服务端并广播，其他玩家从快照 chat 里收到；单机驱动只追加到本地
  */
-export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal' }) {
+export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal', speed = 1 }) {
   const level = normalizeAiLevel(aiLevel);
+  /* 结算播放倍速（1× / 2× / 3×）：只影响逐张结算的动画等待，不影响规划阶段倒计时 */
+  let resolveSpeed = [1, 2, 3].includes(Number(speed)) ? Number(speed) : 1;
+  function setSpeed(value) {
+    resolveSpeed = [1, 2, 3].includes(Number(value)) ? Number(value) : 1;
+  }
+  function getSpeed() {
+    return resolveSpeed;
+  }
   const limit = Math.max(1, Math.floor(Number(thinkTime)) || THINK_TIME);
   const listeners = new Set();
   const timers = new Set();
@@ -316,7 +324,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     currentExec = null;
     lastEffect = null;
     publish();
-    await wait(RESOLVE_LEAD_MS);
+    await wait(RESOLVE_LEAD_MS / resolveSpeed);
     if (destroyed || token !== runToken) return;
 
     const queue = buildResolveQueue(players, firstSeatId);
@@ -333,7 +341,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       lastEffect = null;
       publish();
 
-      await wait(REVEAL_MS);
+      await wait(REVEAL_MS / resolveSpeed);
       if (destroyed || token !== runToken) return;
 
       const info = applyCard(players, item.ownerId, item.card, rng);
@@ -343,7 +351,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       if (info.flash) flashPlayer(info.flash.seatId, info.flash.type);
       publish();
 
-      await wait(EFFECT_MS);
+      await wait(EFFECT_MS / resolveSpeed);
       if (destroyed || token !== runToken) return;
       if (checkGameOver()) return;
     }
@@ -352,7 +360,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     lastEffect = null;
     for (const p of players) p.playArea = [];
     publish();
-    await wait(ROUND_GAP_MS);
+    await wait(ROUND_GAP_MS / resolveSpeed);
     if (destroyed || token !== runToken) return;
     if (phase === 'over') return;
     startRound();
@@ -507,5 +515,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     recallCard,
     resolveNow,
     sendChat,
+    setSpeed,
+    getSpeed,
   };
 }
