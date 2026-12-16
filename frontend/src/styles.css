@@ -2681,3 +2681,58 @@ button {
 .log-row--me { box-shadow: inset 2px 0 0 #fbbf24; }
 .log-emoji { flex: 0 0 auto; }
 .log-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* ===== 时钟周期 · 断点 · 死循环（P1 新机制） ===== */
+.card { position: relative; }
+.card-cost {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #fde68a;
+  pointer-events: none;
+}
+.hl-cycles { color: #fde68a; font-weight: 700; }
+.hl-cycles.spent { color: #f87171; }
+.seat-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  margin-top: 4px;
+}
+.cycle-tag, .status-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.cycle-tag { background: rgba(251, 191, 36, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.4); }
+.cycle-tag.spent { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+.status-shield { background: rgba(148, 163, 184, 0.24); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.6); }
+.status-loop { background: rgba(132, 204, 22, 0.18); color: #d9f99d; border: 1px solid rgba(132, 204, 22, 0.5); }
+.round-notice {
+  position: absolute;
+  top: 33%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  max-width: 82%;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(132, 204, 22, 0.55);
+  color: #ecfccb;
+  font-size: 13px;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.log-row--attack { background: rgba(239, 68, 68, 0.12); color: #fecaca; }

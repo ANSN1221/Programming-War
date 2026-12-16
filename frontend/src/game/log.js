@@ -15,8 +15,8 @@ export function makeExecLogEntry(snapshot, seq) {
   const type = CARD_TYPES[exec.card];
 
   let kind = 'self';
-  if (isAttackCard(exec.card)) kind = exec.targetId != null ? 'attack' : 'info';
-  else if (exec.card === 'reset') kind = 'heal';
+  if (isAttackCard(exec.card) || exec.card === 'shr') kind = exec.targetId != null ? 'attack' : 'info';
+  else if (exec.card === 'reset' || exec.card === 'break') kind = 'heal';
 
   return {
     seq,

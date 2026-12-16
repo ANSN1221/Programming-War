@@ -57,7 +57,7 @@ export default function RulesModal({ onClose, firstTime = false }) {
         </section>
 
         <section className="rules-section">
-          <div className="rules-h">🃏 四种牌，大白话版（附：什么时候用）</div>
+          <div className="rules-h">🃏 九种牌，大白话版（附：费用、什么时候用）</div>
           <div className="rules-cards">
             {Object.values(CARD_TYPES).map(type => (
               <div key={type.key} className="rules-card" style={{ background: type.bg }}>
@@ -66,7 +66,7 @@ export default function RulesModal({ onClose, firstTime = false }) {
                   <div className="rules-card-name">{type.name}</div>
                   <div className="rules-card-desc">{type.plain}</div>
                   <div className="rules-card-plain">💡 {type.tip}</div>
-                  <div className="rules-card-code">卡面代码写法：{type.desc}</div>
+                  <div className="rules-card-code">⚡ {type.cost} 周期 · 卡面代码写法：{type.desc}</div>
                 </div>
               </div>
             ))}
@@ -80,7 +80,8 @@ export default function RulesModal({ onClose, firstTime = false }) {
               <b>摸牌</b>：每人摸 3 张。手牌最多存 8 张，存满后再摸就装不下了。
             </li>
             <li>
-              <b>插牌</b>：点一张手牌 → 点自己出牌区的「＋」插进去，一回合最多插 5 张。
+              <b>插牌</b>：点一张手牌 → 点自己出牌区的「＋」插进去，一回合最多插 5 张，
+              并且总共只有 <b>⚡3 个时钟周期</b>（每张牌左上角的 ⚡ 数字就是费用，2 费的大牌很猛但要省着用）。
               插进去的先后顺序就是结算顺序；插错了，点那张已插入的牌就能收回。
             </li>
             <li>
@@ -123,7 +124,27 @@ export default function RulesModal({ onClose, firstTime = false }) {
         </section>
 
         <section className="rules-section">
-          <div className="rules-h">⚡ 进阶连招（记住这三条就比新手强）</div>
+          <div className="rules-h">🧩 三个新机制，一句话看懂</div>
+          <ul className="rules-tips">
+            <li>
+              ⛔ <b>断点护盾</b>：断点卡结算后，你身上会出现「⛔ 断点」标记，
+              本回合<b>第一次</b>被别人打（攻击 / 逆袭 / 右移）伤害直接无效，挡完标记消失。
+              因为它按出牌顺序结算，想挡刀就<b>把断点卡插在第一张</b>。
+            </li>
+            <li>
+              🔂 <b>死循环</b>：贴在下一家身上（「🔂 死循环」标记）。他下回合开始时只看<b>最右边那盏灯（1 分灯）</b>：
+              亮着（奇数血 1、3、5…15）就<b>跳过摸牌</b>；灭着（偶数血）就<b>自动跳出</b>、正常摸牌。
+              所以残血的时候先想办法把血量凑成双数（比如用倒置卡翻 1 分灯，或让别人打掉 1 分），就能破解。
+            </li>
+            <li>
+              📋 <b>复制卡</b>：重复你出牌区里<b>上一张</b>牌的效果（连续两张复制都抄同一张源牌）。
+              比如 攻击 → 复制 = 连打两下；放在第一个位置没有上一张牌，会空放。
+            </li>
+          </ul>
+        </section>
+
+        <section className="rules-section">
+          <div className="rules-h">⚡ 进阶连招（记住这几条就比新手强）</div>
           <ul className="rules-tips">
             <li>
               ⚔️ <b>攻击连击表</b>：连续打同一个人会越打越疼——15 → 14 → 12 → 8 → 0。
@@ -136,6 +157,10 @@ export default function RulesModal({ onClose, firstTime = false }) {
             <li>
               🔄 <b>倒置安全血线</b>：4 / 8 / 12 血（二进制末两位是 00）时倒置卡稳赚 1~2 分；
               1 血、2 血时禁用（50% 直接出局）；15 血、3 血时别用（必定掉分）。
+            </li>
+            <li>
+              ⏩ <b>右移卡打高血</b>：15 → 7（掉 8 分），14 → 7，12 → 6；但 1~3 血只剩 1~2 分伤害，收尾还是交给攻击卡。
+              💡 现在每回合只有 3 个周期，<b>满血 15 分一轮打不死</b>（3 张攻击最多 15→14→12→8），先磨血再补刀才是正道。
             </li>
           </ul>
         </section>

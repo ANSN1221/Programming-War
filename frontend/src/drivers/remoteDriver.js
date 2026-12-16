@@ -41,6 +41,8 @@ export function createRemoteDriver({ game, myPlayerId, getState, subscribeState,
         flash: null,
         hoarder: false,
         ready: false,
+        shield: false,
+        loop: false,
       })),
       myHand: [],
       chat: [],
@@ -48,6 +50,7 @@ export function createRemoteDriver({ game, myPlayerId, getState, subscribeState,
       previewQueue: [],
       currentExec: null,
       lastEffect: null,
+      roundNotice: null,
       result: null,
     };
   }
@@ -69,6 +72,8 @@ export function createRemoteDriver({ game, myPlayerId, getState, subscribeState,
         flash: player.flash || null,
         hoarder: Boolean(player.hoarder),
         ready: Boolean(player.ready),
+        shield: Boolean(player.shield),
+        loop: Boolean(player.loop),
       }));
     const firstSeatId = Number.isInteger(serverState.firstSeatId) ? serverState.firstSeatId : mySeatId;
 
@@ -87,6 +92,7 @@ export function createRemoteDriver({ game, myPlayerId, getState, subscribeState,
       previewQueue: buildResolveQueue(players, firstSeatId).map(item => ({ ...item })),
       currentExec: serverState.currentExec ? { ...serverState.currentExec } : null,
       lastEffect: serverState.lastEffect || null,
+      roundNotice: serverState.roundNotice || null,
       result: serverState.result ? { ...serverState.result } : null,
     };
   }

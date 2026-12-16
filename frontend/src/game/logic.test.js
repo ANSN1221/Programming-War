@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyCard, bitsToString, buildResolveQueue, decideAiCount, previewCardEffect } from './logic.js';
+import { applyCard, bitsToString, buildPrevCardMap, buildResolveQueue, cardCost, cyclesLeft, cyclesUsed, decideAiCount, effectivePrevCard, previewCardEffect } from './logic.js';
 
 function mkPlayer(seatId, bits = [1, 1, 1, 1], extra = {}) {
   return {
@@ -178,3 +178,114 @@ describe('previewCardEffect', () => {
     expect(atThree.lethal).toBeUndefined();
   });
 });
+
+describe('P1 新牌与时钟周期', () => {
+  it('右移卡：下一家血量减半取整（15→7，掉 8 分）', () => {
+    const ps = [mkPlayer(0), mkPlayer(1, [1, 1, 1, 1])];
+    const info = applyCard(ps, 0, 'shr');
+    expect(bitValueOf(info.players[1].bits)).toBe(7);
+    expect(info.flash).toEqual({ seatId: 1, type: 'hurt' });
+  });
+
+  it('交换卡：双方血量互换', () => {
+    const ps = [mkPlayer(0, [1, 1, 0, 0]), mkPlayer(1, [0, 1, 1, 1])]; // 3 ↔ 14
+    const info = applyCard(ps, 0, 'swap');
+    expect(bitValueOf(info.players[0].bits)).toBe(14);
+    expect(bitValueOf(info.players[1].bits)).toBe(3);
+  });
+
+  it('断点卡：挂盾后挡掉下一次攻击，护盾消耗掉', () => {
+    let ps = [mkPlayer(0), mkPlayer(1)];
+    ps = applyCard(ps, 0, 'break').players;
+    expect(ps[0].shield).toBe(true);
+    const hit = applyCard(ps, 1, 'attack');
+    expect(bitValueOf(hit.players[0].bits)).toBe(15);
+    expect(hit.players[0].shield).toBe(false);
+    expect(hit.effect).toContain('断点拦截');
+    // 护盾用掉后第二次攻击正常生效
+    const hit2 = applyCard(hit.players, 1, 'attack');
+    expect(bitValueOf(hit2.players[0].bits)).toBe(14);
+  });
+
+  it('死循环卡：给下一家贴上标记，重复贴浪费', () => {
+    let ps = [mkPlayer(0), mkPlayer(1)];
+    ps = applyCard(ps, 0, 'loop').players;
+    expect(ps[1].loop).toBe(true);
+    const again = applyCard(ps, 0, 'loop');
+    expect(again.effect).toContain('已经有死循环');
+  });
+
+  it('复制卡：重复自己上一张牌的效果；没有上一张则空放', () => {
+    const ps = [mkPlayer(0), mkPlayer(1, [0, 0, 1, 1])]; // 12 血
+    const copied = applyCard(ps, 0, 'copy', () => 0.5, 'attack');
+    expect(bitValueOf(copied.players[1].bits)).toBe(8); // 12 → 8
+    expect(copied.effect).toContain('复制');
+    const noop = applyCard(ps, 0, 'copy', () => 0.5, null);
+    expect(bitValueOf(noop.players[1].bits)).toBe(12);
+    expect(noop.effect).toContain('空放');
+  });
+
+  it('effectivePrevCard / buildPrevCardMap：多张复制都指向源头牌', () => {
+    expect(effectivePrevCard([{ card: 'copy' }])).toBeNull();
+    expect(effectivePrevCard([{ card: 'attack' }, { card: 'copy' }, { card: 'copy' }])).toBe('attack');
+    const ps = [mkPlayer(0), mkPlayer(1)];
+    ps[0].playArea = [{ card: 'shr', uid: 11 }, { card: 'copy', uid: 12 }, { card: 'copy', uid: 13 }];
+    const map = buildPrevCardMap(ps);
+    expect(map.get(11)).toBeNull();
+    expect(map.get(12)).toBe('shr');
+    expect(map.get(13)).toBe('shr');
+  });
+
+  it('时钟周期：按卡费累计，3 费封顶；右移/交换/复制 2 费', () => {
+    expect(cardCost('attack')).toBe(1);
+    expect(cardCost('shr')).toBe(2);
+    expect(cardCost('swap')).toBe(2);
+    expect(cardCost('copy')).toBe(2);
+    const p = mkPlayer(0);
+    p.playArea = [{ card: 'shr', uid: 1 }, { card: 'attack', uid: 2 }];
+    expect(cyclesUsed(p)).toBe(3);
+    expect(cyclesLeft(p)).toBe(0);
+    p.playArea = [{ card: 'attack', uid: 1 }];
+    expect(cyclesLeft(p)).toBe(2);
+  });
+
+  it('新牌预览：右移淘汰提示、交换赚亏、死循环奇偶判定、断点与护盾拦截', () => {
+    const shr = previewCardEffect([mkPlayer(0), mkPlayer(1, [1, 0, 0, 0])], 0, 'shr');
+    expect(shr.kind).toBe('hurt');
+    expect(shr.lethal).toBe(true);
+    expect(shr.text).toContain('直接淘汰');
+
+    const swapGain = previewCardEffect([mkPlayer(0, [1, 0, 0, 0]), mkPlayer(1)], 0, 'swap');
+    expect(swapGain.kind).toBe('heal');
+    expect(swapGain.text).toContain('赚');
+    const swapLose = previewCardEffect([mkPlayer(0), mkPlayer(1, [1, 0, 0, 0])], 0, 'swap');
+    expect(swapLose.kind).toBe('risk');
+    expect(swapLose.text).toContain('亏');
+
+    const loopOdd = previewCardEffect([mkPlayer(0), mkPlayer(1)], 0, 'loop');
+    expect(loopOdd.kind).toBe('hurt');
+    expect(loopOdd.text).toContain('跳过摸牌');
+    const loopEven = previewCardEffect([mkPlayer(0), mkPlayer(1, [0, 1, 1, 1])], 0, 'loop');
+    expect(loopEven.kind).toBe('risk');
+    expect(loopEven.text).toContain('跳出');
+
+    const shielded = mkPlayer(1, [1, 1, 1, 1], { shield: true });
+    const atk = previewCardEffect([mkPlayer(0), shielded], 0, 'attack');
+    expect(atk.kind).toBe('risk');
+    expect(atk.text).toContain('断点');
+
+    const brk = previewCardEffect([mkPlayer(0), mkPlayer(1)], 0, 'break');
+    expect(brk.kind).toBe('heal');
+
+    const copyPrev = mkPlayer(0, [1, 1, 1, 1], { playArea: [{ card: 'shr', uid: 1 }] });
+    const cp = previewCardEffect([copyPrev, mkPlayer(1)], 0, 'copy');
+    expect(cp.text).toContain('复制');
+    expect(cp.text).toContain('右移');
+    const cpEmpty = previewCardEffect([mkPlayer(0), mkPlayer(1)], 0, 'copy');
+    expect(cpEmpty.text).toContain('空放');
+  });
+});
+
+function bitValueOf(bits) {
+  return bits.reduce((sum, bit, index) => sum + (bit ? 1 << index : 0), 0);
+}

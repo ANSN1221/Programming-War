@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -165,14 +166,15 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 			if !sawCurrentExec {
 				t.Fatal("expected to see resolve steps before round 2")
 			}
-			if len(s.MyHand) != gameDrawPerRound+2 {
-				t.Fatalf("expected 5 cards in round 2 (2 kept + 3 drawn), got %d", len(s.MyHand))
+			// 正常是 2 张剩牌 + 摸 3 张 = 5 张；若被贴了死循环且是奇数血则跳过摸牌只剩 2 张
+			if n := len(s.MyHand); n != gameDrawPerRound+2 && n != 2 {
+				t.Fatalf("expected 5 (or 2 when loop-skipped) cards in round 2, got %d", n)
 			}
 			for _, p := range s.Players {
 				if !p.Alive {
 					continue
 				}
-				if p.HandCount != gameDrawPerRound+2 || len(p.PlayArea) != 0 || p.Ready {
+				if (p.HandCount != gameDrawPerRound+2 && p.HandCount != 2) || len(p.PlayArea) != 0 || p.Ready {
 					t.Fatalf("unexpected round 2 player state: %+v", p)
 				}
 			}
@@ -181,8 +183,8 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 	}
 
 	bState := readGameStateUntil(t, bob, isPlanRound(2))
-	if len(bState.MyHand) != gameDrawPerRound+2 {
-		t.Fatalf("bob expected 5 cards in round 2, got %d", len(bState.MyHand))
+	if n := len(bState.MyHand); n != gameDrawPerRound+2 && n != 2 {
+		t.Fatalf("bob expected 5 (or 2 when loop-skipped) cards in round 2, got %d", n)
 	}
 }
 
@@ -225,7 +227,7 @@ func TestApplyCardRules(t *testing.T) {
 	// 重设卡：把第一个 0 位变 1
 	players := newPlayers()
 	players[0].Bits = []int{0, 1, 0, 1}
-	out := applyCard(players, 0, cardReset)
+	out := applyCard(players, 0, cardReset, "")
 	if players[0].Bits[0] != 1 || bitsToString(players[0].Bits) != "1011" {
 		t.Fatalf("unexpected reset result: %+v", players[0].Bits)
 	}
@@ -236,14 +238,14 @@ func TestApplyCardRules(t *testing.T) {
 	// 攻击卡：打到下一家最小的 1 位（bits[0] 是最低位，对应显示的最右一位）
 	players = newPlayers()
 	players[1].Bits = []int{0, 1, 1, 1}
-	out = applyCard(players, 0, cardAttack)
+	out = applyCard(players, 0, cardAttack, "")
 	if out.TargetID == nil || *out.TargetID != 1 || bitsToString(players[1].Bits) != "1100" {
 		t.Fatalf("unexpected attack result: target=%v bits=%+v", out.TargetID, players[1].Bits)
 	}
 
 	// 逆袭卡：打到上一家（0 号的上一家是 2 号）
 	players = newPlayers()
-	out = applyCard(players, 0, cardPrevAttack)
+	out = applyCard(players, 0, cardPrevAttack, "")
 	if out.TargetID == nil || *out.TargetID != 2 || bitsToString(players[2].Bits) != "1110" {
 		t.Fatalf("unexpected prevAttack result: target=%v bits=%+v", out.TargetID, players[2].Bits)
 	}
@@ -251,12 +253,126 @@ func TestApplyCardRules(t *testing.T) {
 	// 归零即淘汰；之后的攻击跳过阵亡座位
 	players = newPlayers()
 	players[1].Bits = []int{0, 0, 0, 1}
-	applyCard(players, 0, cardAttack)
+	applyCard(players, 0, cardAttack, "")
 	if players[1].Alive {
 		t.Fatal("expected seat 1 to be eliminated after last bit cleared")
 	}
-	out = applyCard(players, 0, cardAttack)
+	out = applyCard(players, 0, cardAttack, "")
 	if out.TargetID == nil || *out.TargetID != 2 {
 		t.Fatalf("expected attack to skip dead seat and hit seat 2, got %v", out.TargetID)
+	}
+}
+
+
+func TestNewCardsRules(t *testing.T) {
+	newPlayers := func() []*gamePlayer {
+		players := make([]*gamePlayer, 2)
+		for i := range players {
+			players[i] = &gamePlayer{
+				Client: &Client{name: string(rune('A' + i))},
+				SeatID: i,
+				Bits:   []int{1, 1, 1, 1},
+				Alive:  true,
+			}
+		}
+		return players
+	}
+
+	// 右移卡：15 → 7（掉 8 分）
+	players := newPlayers()
+	out := applyCard(players, 0, cardShr, "")
+	if bitValue(players[1].Bits) != 7 || out.Flash == nil || out.Flash.Type != "hurt" {
+		t.Fatalf("unexpected shr result: bits=%v out=%+v", players[1].Bits, out)
+	}
+
+	// 交换卡：互换血量
+	players = newPlayers()
+	players[0].Bits = bitsFromValue(3)
+	players[1].Bits = bitsFromValue(14)
+	applyCard(players, 0, cardSwap, "")
+	if bitValue(players[0].Bits) != 14 || bitValue(players[1].Bits) != 3 {
+		t.Fatalf("unexpected swap result: %d / %d", bitValue(players[0].Bits), bitValue(players[1].Bits))
+	}
+
+	// 断点卡：挂上护盾，挡掉下一次攻击（伤害无效、护盾消耗）
+	players = newPlayers()
+	applyCard(players, 0, cardBreak, "")
+	if !players[0].Shield {
+		t.Fatal("expected shield after break")
+	}
+	out = applyCard(players, 1, cardAttack, "")
+	if bitValue(players[0].Bits) != 15 || players[0].Shield {
+		t.Fatalf("expected attack intercepted by shield, bits=%v shield=%v effect=%s", players[0].Bits, players[0].Shield, out.Effect)
+	}
+
+	// 死循环卡：贴在下一家身上
+	players = newPlayers()
+	applyCard(players, 0, cardLoop, "")
+	if !players[1].Loop {
+		t.Fatal("expected loop marker on next player")
+	}
+
+	// 复制卡：重复自己上一张牌；没有上一张则空放
+	players = newPlayers()
+	players[1].Bits = bitsFromValue(12) // 1100：攻击掉 4 → 8
+	applyCard(players, 0, cardCopy, cardAttack)
+	if bitValue(players[1].Bits) != 8 {
+		t.Fatalf("expected copy of attack to deal 4, got %d", bitValue(players[1].Bits))
+	}
+	players = newPlayers()
+	out = applyCard(players, 0, cardCopy, "")
+	if bitValue(players[1].Bits) != 15 {
+		t.Fatalf("expected copy without prev to be no-op, got %d", bitValue(players[1].Bits))
+	}
+}
+
+func TestLoopJudgementSkipsDrawWhenOdd(t *testing.T) {
+	mk := func(seat, hp int, loop bool) *gamePlayer {
+		return &gamePlayer{
+			SeatID: seat,
+			Bits:   bitsFromValue(hp),
+			Alive:  true,
+			Loop:   loop,
+		}
+	}
+	h := &Hub{}
+	room := &Room{}
+	g := &Game{Players: []*gamePlayer{mk(0, 15, true), mk(1, 8, true)}}
+	h.startRoundLocked(room, g)
+	if len(g.Players[0].Hand) != 0 {
+		t.Fatalf("odd-hp player should skip draw, got %d cards", len(g.Players[0].Hand))
+	}
+	if len(g.Players[1].Hand) != gameDrawPerRound {
+		t.Fatalf("even-hp player should draw %d cards, got %d", gameDrawPerRound, len(g.Players[1].Hand))
+	}
+	if g.Players[0].Loop || g.Players[1].Loop {
+		t.Fatal("loop markers should be consumed after judgement")
+	}
+	if !strings.Contains(g.RoundNotice, "跳过摸牌") {
+		t.Fatalf("expected round notice, got %q", g.RoundNotice)
+	}
+}
+
+func TestInsertRespectsClockCycles(t *testing.T) {
+	c := &Client{name: "A", done: make(chan struct{}), send: make(chan []byte, 16)}
+	room := &Room{}
+	p := &gamePlayer{
+		Client: c, SeatID: 0, Bits: []int{1, 1, 1, 1}, Alive: true,
+		Hand:     []string{"attack"},
+		PlayArea: []PlayedCard{{UID: 1, Card: cardShr}, {UID: 2, Card: cardAttack}},
+	}
+	g := &Game{Players: []*gamePlayer{p}, Phase: phasePlan}
+	room.Game = g
+	c.room = room
+	h := &Hub{}
+	c.hub = h
+	// 已用 3 个周期（右移 2 + 攻击 1），再插 1 费的攻击卡必须被拒绝
+	if err := h.insertCard(c, 0); err == nil {
+		t.Fatal("expected clock cycle limit error")
+	}
+	// 收回一张后周期恢复，可以再插
+	p.PlayArea = p.PlayArea[:1]
+	if err := h.insertCard(c, 0); err != nil {
+		t.Fatalf("expected insert to succeed after freeing cycles, got %v", err)
 	}
 }

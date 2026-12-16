@@ -1,5 +1,10 @@
-import { CARD_TYPES, MAX_PLAY, isAttackCard } from '../game/constants.js';
+import { CARD_TYPES, MAX_PLAY } from '../game/constants.js';
 import { bitScore } from '../game/ai.js';
+import { cyclesMax, cyclesUsed } from '../game/logic.js';
+
+function isDamageCard(cardKey) {
+  return cardKey === 'attack' || cardKey === 'prevAttack' || cardKey === 'shr';
+}
 
 const BIT_VALUES = [8, 4, 2, 1];
 
@@ -50,15 +55,17 @@ function PlayerPanel({ player, isMe, snapshot, preview }) {
   const exec = snapshot.currentExec;
   if (snapshot.phase === 'resolve' && exec) {
     if (exec.ownerId === player.seatId) {
-      classes.push(isAttackCard(exec.card) ? 'attacker' : 'casting');
+      classes.push(isDamageCard(exec.card) ? 'attacker' : 'casting');
     }
-    if (isAttackCard(exec.card) && exec.targetId === player.seatId && exec.ownerId !== player.seatId) {
+    if (isDamageCard(exec.card) && exec.targetId === player.seatId && exec.ownerId !== player.seatId) {
       classes.push('targeted');
     }
   }
 
   const displayBits = [...player.bits].reverse();
   const areaFull = player.playArea.length >= MAX_PLAY;
+  const usedCycles = cyclesUsed(player);
+  const maxCycles = cyclesMax(player);
 
   return (
     <div className={classes.join(' ')} data-seat-id={player.seatId}>
@@ -89,6 +96,20 @@ function PlayerPanel({ player, isMe, snapshot, preview }) {
         <span className={areaFull ? 'full' : ''}>
           {player.playArea.length}/{MAX_PLAY}
         </span>
+      </div>
+      <div className="seat-status">
+        <span
+          className={`cycle-tag${usedCycles >= maxCycles ? ' spent' : ''}`}
+          title="时钟周期：每回合按上限给，每张牌按 ⚡ 费用扣，用完就不能再插牌"
+        >
+          ⚡ {usedCycles}/{maxCycles}
+        </span>
+        {player.shield && player.alive && (
+          <span className="status-tag status-shield" title="⛔ 断点护盾：本回合第一次被别人打时伤害无效">⛔ 断点</span>
+        )}
+        {player.loop && player.alive && (
+          <span className="status-tag status-loop" title="🔂 死循环：下回合开始时若为奇数血将跳过摸牌">🔂 死循环</span>
+        )}
       </div>
     </div>
   );

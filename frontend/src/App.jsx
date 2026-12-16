@@ -55,6 +55,12 @@ function getPanelCenter(canvas, seatId) {
   };
 }
 
+/* 交换卡结算后，出牌人是不是回血了（用当前快照里 flash 判断） */
+function owner0IsHealed(snapshot, exec) {
+  const owner = snapshot.players.find(player => player.seatId === exec.ownerId);
+  return owner?.flash === 'heal';
+}
+
 /* 单机思考时间：15 / 20 / 30 秒，存 localStorage['bw_think_time'] */
 function loadThinkTime() {
   try {
@@ -241,7 +247,36 @@ export default function App() {
         const logEntry = makeExecLogEntry(snapshot, ++logSeqRef.current);
         if (logEntry) setBattleLog(prev => [...prev.slice(-199), logEntry]);
 
-        if (isAttackCard(exec.card)) {
+        if (exec.card === 'shr') {
+          if (exec.targetId != null) {
+            const toPos = getPanelCenter(canvas, exec.targetId);
+            if (fromPos && toPos) {
+              engine?.attackBeam(fromPos, toPos, {
+                color: '#14b8a6',
+                core: '#5eead4',
+                arrowColor: '#ccfbf1',
+                sparkA: '#99f6e4',
+                sparkB: '#fca5a5',
+              });
+            }
+            SFX.attack();
+            const target = snapshot.players.find(player => player.seatId === exec.targetId);
+            if (target?.flash === 'hurt') SFX.hurt();
+          } else {
+            SFX.invalid();
+          }
+        } else if (exec.card === 'swap') {
+          if (fromPos) engine?.flipBurst(fromPos, owner0IsHealed(snapshot, exec));
+          if (owner0IsHealed(snapshot, exec)) SFX.flipUp();
+          else SFX.flipDown();
+        } else if (exec.card === 'break') {
+          if (fromPos) engine?.healPlus(fromPos);
+          SFX.heal();
+        } else if (exec.card === 'loop') {
+          SFX.flipDown();
+        } else if (exec.card === 'copy') {
+          SFX.insert();
+        } else if (isAttackCard(exec.card)) {
           if (exec.targetId != null) {
             const toPos = getPanelCenter(canvas, exec.targetId);
             if (fromPos && toPos) {
@@ -675,6 +710,9 @@ export default function App() {
                   ))}
 
                   <canvas ref={canvasRef} className="fx-canvas" aria-hidden="true" />
+                  {snapshot.roundNotice && snapshot.phase === 'plan' && (
+                    <div className="round-notice" role="status">{snapshot.roundNotice}</div>
+                  )}
                   <CenterPanel snapshot={snapshot} />
                   <GameOverlay
                     snapshot={snapshot}

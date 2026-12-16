@@ -1,10 +1,12 @@
-import { CARD_TYPES, MAX_PLAY } from '../game/constants.js';
+import { CARD_TYPES, CLOCK_CYCLES, MAX_PLAY } from '../game/constants.js';
+import { cardCost, cyclesLeft } from '../game/logic.js';
 import { Icon } from '../theme/Icon.jsx';
 
 export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) {
   const me = snapshot.players.find(player => player.seatId === snapshot.mySeatId);
   const areaFull = me ? me.playArea.length >= MAX_PLAY : false;
-  const canSelect = Boolean(me && me.alive && snapshot.phase === 'plan' && !areaFull);
+  const left = me ? cyclesLeft(me) : 0;
+  const canSelect = Boolean(me && me.alive && snapshot.phase === 'plan' && !areaFull && left > 0);
 
   let body;
   if (snapshot.phase === 'waiting') {
@@ -19,9 +21,11 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
         {snapshot.myHand.map((cardKey, index) => {
           const type = CARD_TYPES[cardKey];
           const selected = snapshot.selectedCardIndex === index;
+          const cost = cardCost(cardKey);
+          const affordable = cost <= left;
           const classes = ['card'];
           if (selected) classes.push('selected');
-          if (!canSelect) classes.push('disabled');
+          if (!canSelect || !affordable) classes.push('disabled');
 
           return (
             <button
@@ -29,10 +33,11 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
               type="button"
               className={classes.join(' ')}
               style={{ background: type.bg }}
-              disabled={!canSelect}
+              disabled={!canSelect || !affordable}
               onClick={() => onSelectCard(index)}
-              title={`${type.name}：${type.plain}\n代码写法：${type.desc}\n什么时候用：${type.tip}`}
+              title={`${type.name}（⚡ ${cost} 周期）：${type.plain}\n代码写法：${type.desc}\n什么时候用：${type.tip}${affordable ? '' : '\n（时钟周期不够，本回合插不进去了）'}`}
             >
+              <span className="card-cost" title={`占用 ${cost} 个时钟周期`}>⚡{cost}</span>
               {theme === 'code' ? (
                 <Icon name={type.icon} className="card-emoji" />
               ) : (
@@ -52,8 +57,11 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
       <div className="hand-label">
         🎴 你的手牌
         <span className="hl-sub">
-          {' '}—— 先点一张牌，再点自己出牌区的「＋」插进去（一回合最多 <b>{MAX_PLAY}</b> 张）；插错了
-          点那张牌就<b>收回</b>
+          {' '}—— 先点一张牌，再点自己出牌区的「＋」插进去（一回合最多 <b>{MAX_PLAY}</b> 张，总共只有{' '}
+          <b>⚡{CLOCK_CYCLES}</b> 个时钟周期，卡面左上角 ⚡ 是费用）；插错了点那张牌就<b>收回</b>
+          {me && me.alive && snapshot.phase === 'plan' && (
+            <span className={`hl-cycles${left <= 0 ? ' spent' : ''}`}> · 本回合剩余 ⚡{left}/{CLOCK_CYCLES}</span>
+          )}
         </span>
       </div>
       {body}

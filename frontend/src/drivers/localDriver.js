@@ -10,10 +10,14 @@ import {
 } from '../game/constants.js';
 import {
   applyCard,
+  buildPrevCardMap,
   buildResolveQueue,
+  cardCost,
+  cyclesLeft,
   previewTargetId,
 } from '../game/logic.js';
 import { chooseAiPlays, normalizeAiLevel } from '../game/ai.js';
+import { bitValue } from '../game/logic.js';
 
 const RESOLVE_LEAD_MS = 450;
 const REVEAL_MS = 1100;
@@ -86,6 +90,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
   let currentExec = null;
   let lastEffect = null;
   let result = null;
+  let roundNotice = null; // 回合开始时的提示（死循环判定结果等）
   let snapshot = null;
 
   /* ===== 快照与订阅 ===== */
@@ -110,6 +115,8 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         playArea: p.playArea.map(item => ({ uid: item.uid, card: item.card })),
         flash: p.flash,
         hoarder: p.hoarder,
+        shield: Boolean(p.shield),
+        loop: Boolean(p.loop),
       })),
       myHand: me ? [...me.hand] : [],
       chat: chatMessages.map(msg => ({
@@ -120,6 +127,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       previewQueue: buildResolveQueue(players, firstSeatId).map(item => ({ ...item })),
       currentExec: currentExec ? { ...currentExec } : null,
       lastEffect,
+      roundNotice,
       result: result ? { ...result } : null,
     };
   }
@@ -193,8 +201,13 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
   /* 把机器人本回合选好的下一张牌（cardKey）插进出牌区：简单难度插在随机位置，普通/困难按选择顺序追加 */
   function aiInsertCard(player, cardKey) {
     if (player.hand.length === 0 || player.playArea.length >= MAX_PLAY) return false;
+    if (cardCost(cardKey) > cyclesLeft(player)) return false;
     let handIndex = player.hand.indexOf(cardKey);
-    if (handIndex < 0) handIndex = Math.floor(rng() * player.hand.length);
+    if (handIndex < 0 || cardCost(player.hand[handIndex]) > cyclesLeft(player)) {
+      const affordable = player.hand.map((card, idx) => (cardCost(card) <= cyclesLeft(player) ? idx : -1)).filter(idx => idx >= 0);
+      if (affordable.length === 0) return false;
+      handIndex = affordable[Math.floor(rng() * affordable.length)];
+    }
     const [card] = player.hand.splice(handIndex, 1);
     const pos = level === 'easy'
       ? Math.floor(rng() * (player.playArea.length + 1))
@@ -230,13 +243,32 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     for (const p of players) {
       p.playArea = [];
       p.flash = null;
+      p.shield = false;
     }
+
+    // 死循环判定（先于摸牌）：最低位为 1（奇数血）→ 本回合跳过摸牌；偶数血 → 自动跳出。判定一次后标记消失
+    const notices = [];
+    for (const p of players) {
+      if (!p.alive || !p.loop) continue;
+      p.loop = false;
+      if (p.bits[0] === 1) {
+        p.skipDraw = true;
+        notices.push(`🔂 ${p.name} 陷入死循环（${bitValue(p.bits)} 分是奇数血），本回合跳过摸牌`);
+      } else {
+        notices.push(`🔂 ${p.name} 血量是偶数，跳出了死循环`);
+      }
+    }
+    roundNotice = notices.length > 0 ? notices.join('；') : null;
 
     const aliveIds = players.filter(p => p.alive).map(p => p.seatId);
     firstSeatId = aliveIds[Math.floor(rng() * aliveIds.length)];
 
     for (const p of players) {
       if (!p.alive) continue;
+      if (p.skipDraw) {
+        p.skipDraw = false;
+        continue;
+      }
       for (let k = 0; k < DRAW_PER_ROUND && p.hand.length < MAX_HAND; k++) p.hand.push(randomCard());
     }
     publish();
@@ -328,15 +360,17 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     if (destroyed || token !== runToken) return;
 
     const queue = buildResolveQueue(players, firstSeatId);
+    const prevCardMap = buildPrevCardMap(players);
     for (let i = 0; i < queue.length; i++) {
       if (destroyed || token !== runToken) return;
       const item = queue[i];
+      const prevCard = prevCardMap.get(item.uid) ?? null;
       currentExec = {
         qIndex: i,
         uid: item.uid,
         ownerId: item.ownerId,
         card: item.card,
-        targetId: previewTargetId(players, item.ownerId, item.card),
+        targetId: previewTargetId(players, item.ownerId, item.card, prevCard),
       };
       lastEffect = null;
       publish();
@@ -344,7 +378,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       await wait(REVEAL_MS / resolveSpeed);
       if (destroyed || token !== runToken) return;
 
-      const info = applyCard(players, item.ownerId, item.card, rng);
+      const info = applyCard(players, item.ownerId, item.card, rng, prevCard);
       players = info.players;
       currentExec = { ...currentExec, targetId: info.targetId };
       lastEffect = info.effect;
@@ -358,7 +392,10 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
 
     currentExec = null;
     lastEffect = null;
-    for (const p of players) p.playArea = [];
+    for (const p of players) {
+      p.playArea = [];
+      p.shield = false;
+    }
     publish();
     await wait(ROUND_GAP_MS / resolveSpeed);
     if (destroyed || token !== runToken) return;
@@ -372,6 +409,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     const me = players[mySeatId];
     if (!me || !me.alive || me.playArea.length >= MAX_PLAY) return;
     if (!Number.isInteger(index) || index < 0 || index >= me.hand.length) return;
+    if (cardCost(me.hand[index]) > cyclesLeft(me)) return;
     selectedCardIndex = selectedCardIndex === index ? null : index;
     publish();
   }
@@ -381,6 +419,12 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     const me = players[mySeatId];
     if (!me || !me.alive || me.playArea.length >= MAX_PLAY) return;
     if (selectedCardIndex < 0 || selectedCardIndex >= me.hand.length) {
+      selectedCardIndex = null;
+      publish();
+      return;
+    }
+    const chosen = me.hand[selectedCardIndex];
+    if (cardCost(chosen) > cyclesLeft(me)) {
       selectedCardIndex = null;
       publish();
       return;
@@ -455,6 +499,8 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         alive: true,
         flash: null,
         hoarder: false,
+        shield: false,
+        loop: false,
       };
     });
     return next;
@@ -472,6 +518,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     selectedCardIndex = null;
     currentExec = null;
     lastEffect = null;
+    roundNotice = null;
     result = null;
 
     players = assignSeats();

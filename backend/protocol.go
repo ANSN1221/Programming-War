@@ -103,6 +103,8 @@ type GamePlayerView struct {
 	PlayArea  []PlayedCardView `json:"playArea"`
 	Flash     string           `json:"flash"`
 	Ready     bool             `json:"ready"`
+	Shield    bool             `json:"shield"` // ⛔ 断点护盾生效中
+	Loop      bool             `json:"loop"`   // 🔂 身上有死循环待判定
 }
 
 // GameResultView 是对局结束时的个人结果：outcome 为 win 或 lose。
@@ -124,6 +126,7 @@ type GameStateView struct {
 	MyHand      []string         `json:"myHand"`
 	CurrentExec *ExecView        `json:"currentExec"`
 	LastEffect  string           `json:"lastEffect"`
+	RoundNotice string           `json:"roundNotice"` // 回合开始提示（死循环判定结果等）
 	Result      *GameResultView  `json:"result"`
 }
 

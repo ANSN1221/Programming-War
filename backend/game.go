@@ -14,13 +14,39 @@ const (
 	cardFlip       = "flip"
 	cardAttack     = "attack"
 	cardPrevAttack = "prevAttack"
+	cardShr        = "shr"
+	cardSwap       = "swap"
+	cardBreak      = "break"
+	cardLoop       = "loop"
+	cardCopy       = "copy"
 )
 
-var cardKeys = []string{cardReset, cardFlip, cardAttack, cardPrevAttack}
+var cardKeys = []string{cardReset, cardFlip, cardAttack, cardPrevAttack, cardShr, cardSwap, cardBreak, cardLoop, cardCopy}
+
+// cardCost 是每张牌占用的「时钟周期」费用，与前端 constants.js 的 CARD_TYPES[].cost 一致。
+var cardCosts = map[string]int{
+	cardReset:      1,
+	cardFlip:       1,
+	cardAttack:     1,
+	cardPrevAttack: 1,
+	cardShr:        2,
+	cardSwap:       2,
+	cardBreak:      1,
+	cardLoop:       1,
+	cardCopy:       2,
+}
+
+func cardCost(card string) int {
+	if cost, ok := cardCosts[card]; ok {
+		return cost
+	}
+	return 1
+}
 
 /* 规则常量，与前端 constants.js 保持一致；思考时间固定 20 秒不可配置 */
 const (
 	gameThinkSeconds = 20
+	gameClockCycles  = 3 // 每回合时钟周期预算，与前端 constants.js 的 CLOCK_CYCLES 一致
 	gameMaxPlay      = 5
 	gameMaxHand      = 8 // 手牌上限：攒满后本回合不再摸牌（与前端 constants.js 的 MAX_HAND 一致）
 	gameDrawPerRound = 3
@@ -64,6 +90,8 @@ type gamePlayer struct {
 	Ready    bool // 本回合是否已点「立即结算」
 	Left     bool // 对局中离开 / 断开，保留座位用于展示阵亡状态
 	Flash    string
+	Shield   bool // ⛔ 断点护盾：本回合第一次受到伤害时抵消
+	Loop     bool // 🔂 死循环标记：下回合开始按最低位（奇数血）判定是否跳过摸牌
 }
 
 // Game 是一个房间的服务端权威对局状态：发牌、出牌、倒计时、逐张结算都在服务端完成，
@@ -77,6 +105,7 @@ type Game struct {
 	Queue       []queueItem
 	CurrentExec *ExecView
 	LastEffect  string
+	RoundNotice string
 	uidCounter  int64
 	wake        chan struct{}
 	Closed      bool
@@ -171,16 +200,33 @@ func (h *Hub) startRoundLocked(room *Room, g *Game) {
 		p.PlayArea = nil
 		p.Flash = ""
 		p.Ready = false
+		p.Shield = false
 		if p.Alive && !p.Left {
 			aliveSeats = append(aliveSeats, p.SeatID)
 		}
 	}
+	// 死循环判定（先于摸牌）：最低位为 1（奇数血）→ 本回合跳过摸牌；偶数血 → 自动跳出。判定一次后标记消失
+	notices := make([]string, 0)
+	skipDraw := make(map[int]bool)
+	for _, p := range g.Players {
+		if p == nil || !p.Alive || p.Left || !p.Loop {
+			continue
+		}
+		p.Loop = false
+		if p.Bits[0] == 1 {
+			skipDraw[p.SeatID] = true
+			notices = append(notices, fmt.Sprintf("🔂 %s 陷入死循环（%d 分是奇数血），本回合跳过摸牌", p.name(), bitValue(p.Bits)))
+		} else {
+			notices = append(notices, fmt.Sprintf("🔂 %s 血量是偶数，跳出了死循环", p.name()))
+		}
+	}
+	g.RoundNotice = strings.Join(notices, "；")
 	g.FirstSeatID = 0
 	if len(aliveSeats) > 0 {
 		g.FirstSeatID = aliveSeats[rand.Intn(len(aliveSeats))]
 	}
 	for _, p := range g.Players {
-		if p == nil || !p.Alive || p.Left {
+		if p == nil || !p.Alive || p.Left || skipDraw[p.SeatID] {
 			continue
 		}
 		for k := 0; k < gameDrawPerRound && len(p.Hand) < gameMaxHand; k++ {
@@ -275,7 +321,9 @@ func (h *Hub) runResolve(room *Room, g *Game) bool {
 	g.Phase = phaseResolve
 	g.CurrentExec = nil
 	g.LastEffect = ""
+	g.RoundNotice = ""
 	g.Queue = buildResolveQueue(g.Players, g.FirstSeatID)
+	prevCardMap := buildPrevCardMap(g.Players)
 	h.broadcastGameLocked(room, g)
 	h.mu.Unlock()
 
@@ -293,12 +341,13 @@ func (h *Hub) runResolve(room *Room, g *Game) bool {
 			h.mu.Unlock()
 			continue
 		}
+		prevCard := prevCardMap[item.UID]
 		g.CurrentExec = &ExecView{
 			QIndex:   i,
 			UID:      item.UID,
 			OwnerID:  item.OwnerID,
 			Card:     item.Card,
-			TargetID: previewTargetID(g.Players, item.OwnerID, item.Card),
+			TargetID: previewTargetID(g.Players, item.OwnerID, item.Card, prevCard),
 		}
 		g.LastEffect = ""
 		h.broadcastGameLocked(room, g)
@@ -316,7 +365,7 @@ func (h *Hub) runResolve(room *Room, g *Game) bool {
 			h.mu.Unlock()
 			continue
 		}
-		outcome := applyCard(g.Players, item.OwnerID, item.Card)
+		outcome := applyCard(g.Players, item.OwnerID, item.Card, prevCard)
 		g.CurrentExec = &ExecView{
 			QIndex:   i,
 			UID:      item.UID,
@@ -358,6 +407,7 @@ func (h *Hub) runResolve(room *Room, g *Game) bool {
 	g.LastEffect = ""
 	for _, p := range g.Players {
 		p.PlayArea = nil
+		p.Shield = false
 	}
 	h.broadcastGameLocked(room, g)
 	h.mu.Unlock()
@@ -432,6 +482,9 @@ func (h *Hub) insertCard(c *Client, handIndex int) error {
 		return errors.New("手牌序号无效")
 	}
 	card := p.Hand[handIndex]
+	if cyclesLeft(p) < cardCost(card) {
+		return fmt.Errorf("时钟周期不够（本回合只剩 %d 个）", cyclesLeft(p))
+	}
 	p.Hand = append(p.Hand[:handIndex], p.Hand[handIndex+1:]...)
 	g.uidCounter++
 	p.PlayArea = append(p.PlayArea, PlayedCard{UID: g.uidCounter, Card: card})
@@ -496,6 +549,7 @@ func (g *Game) stateFor(seatID int) *GameStateView {
 		MyHand:      []string{},
 		CurrentExec: g.CurrentExec,
 		LastEffect:  g.LastEffect,
+		RoundNotice: g.RoundNotice,
 	}
 	for _, p := range g.Players {
 		if p == nil {
@@ -519,6 +573,8 @@ func (g *Game) stateFor(seatID int) *GameStateView {
 			PlayArea:  area,
 			Flash:     p.Flash,
 			Ready:     p.Ready,
+			Shield:    p.Shield,
+			Loop:      p.Loop,
 		})
 		if p.SeatID == seatID {
 			state.MyHand = append(state.MyHand, p.Hand...)
@@ -576,17 +632,83 @@ func nextAliveSeat(players []*gamePlayer, seatID int, delta int) *int {
 	return nil
 }
 
-func previewTargetID(players []*gamePlayer, ownerID int, card string) *int {
+func previewTargetID(players []*gamePlayer, ownerID int, card string, prevCard string) *int {
+	eff := card
+	if card == cardCopy {
+		eff = prevCard
+	}
 	var target *int
-	if card == cardAttack {
+	switch eff {
+	case cardAttack, cardShr, cardSwap, cardLoop:
 		target = nextAliveSeat(players, ownerID, 1)
-	} else if card == cardPrevAttack {
+	case cardPrevAttack:
 		target = nextAliveSeat(players, ownerID, -1)
-	} else {
+	default:
 		id := ownerID
 		target = &id
 	}
 	return target
+}
+
+// buildPrevCardMap 给每张牌算出「它前面那张非复制牌」的牌 key，用于复制卡和结算前的目标预览。
+func buildPrevCardMap(players []*gamePlayer) map[int64]string {
+	prev := make(map[int64]string)
+	for _, p := range players {
+		if p == nil {
+			continue
+		}
+		eff := ""
+		for _, item := range p.PlayArea {
+			prev[item.UID] = eff
+			if item.Card != cardCopy {
+				eff = item.Card
+			}
+		}
+	}
+	return prev
+}
+
+// cyclesUsed / cyclesLeft：本回合已占用的时钟周期与剩余周期
+func cyclesUsed(p *gamePlayer) int {
+	used := 0
+	for _, item := range p.PlayArea {
+		used += cardCost(item.Card)
+	}
+	return used
+}
+
+func cyclesLeft(p *gamePlayer) int {
+	left := gameClockCycles - cyclesUsed(p)
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+func (p *gamePlayer) name() string {
+	if p.Client != nil {
+		return p.Client.name
+	}
+	return "玩家"
+}
+
+// bitValue / bitsFromValue：4 盏灯与 0~15 分互转
+func bitValue(bits []int) int {
+	value := 0
+	for i, bit := range bits {
+		if bit != 0 {
+			value += 1 << i
+		}
+	}
+	return value
+}
+
+func bitsFromValue(value int) []int {
+	bits := make([]int, 4)
+	for i := range bits {
+		bits[i] = (value >> i) & 1
+	}
+	return bits
 }
 
 func buildResolveQueue(players []*gamePlayer, firstSeatID int) []queueItem {
@@ -624,7 +746,8 @@ type cardOutcome struct {
 }
 
 // applyCard 直接在服务端状态上应用一张牌并返回播报信息，规则与前端 applyCard 完全一致。
-func applyCard(players []*gamePlayer, ownerID int, card string) cardOutcome {
+// prevCard 仅复制卡使用：它要复制的那张牌（由 buildPrevCardMap 算出），空串表示没有上一张牌。
+func applyCard(players []*gamePlayer, ownerID int, card string, prevCard string) cardOutcome {
 	owner := players[ownerID]
 	if owner == nil || !owner.Alive {
 		return cardOutcome{Effect: "已被淘汰，卡牌无效"}
@@ -633,16 +756,27 @@ func applyCard(players []*gamePlayer, ownerID int, card string) cardOutcome {
 	selfID := ownerID
 	outcome := cardOutcome{TargetID: &selfID}
 
+	// 复制卡：直接按上一张牌的效果再执行一次（以自己为出牌人）
+	if card == cardCopy {
+		if prevCard == "" || prevCard == cardCopy {
+			outcome.Effect = fmt.Sprintf("%s 复制空放：出牌区里还没有可复制的牌", owner.name())
+			return outcome
+		}
+		copied := applyCard(players, ownerID, prevCard, "")
+		copied.Effect = "📋 复制 → " + copied.Effect
+		return copied
+	}
+
 	switch {
 	case card == cardReset:
 		before := bitsToString(owner.Bits)
 		idx := indexOfBit(owner.Bits, 0)
 		if idx >= 0 {
 			owner.Bits[idx] = 1
-			outcome.Effect = fmt.Sprintf("%s：%s → %s", owner.Client.name, before, bitsToString(owner.Bits))
+			outcome.Effect = fmt.Sprintf("%s：%s → %s", owner.name(), before, bitsToString(owner.Bits))
 			outcome.Flash = &cardFlash{SeatID: ownerID, Type: "heal"}
 		} else {
-			outcome.Effect = fmt.Sprintf("%s 没有 0 位，无变化（%s）", owner.Client.name, before)
+			outcome.Effect = fmt.Sprintf("%s 没有 0 位，无变化（%s）", owner.name(), before)
 		}
 
 	case card == cardFlip:
@@ -654,12 +788,78 @@ func applyCard(players []*gamePlayer, ownerID int, card string) cardOutcome {
 		} else {
 			owner.Bits[idx] = 1
 		}
-		outcome.Effect = fmt.Sprintf("%s 翻转低位：%s → %s", owner.Client.name, before, bitsToString(owner.Bits))
+		outcome.Effect = fmt.Sprintf("%s 翻转低位：%s → %s", owner.name(), before, bitsToString(owner.Bits))
 		flashType := "hurt"
 		if owner.Bits[idx] == 1 {
 			flashType = "heal"
 		}
 		outcome.Flash = &cardFlash{SeatID: ownerID, Type: flashType}
+
+	case card == cardBreak:
+		if owner.Shield {
+			outcome.Effect = fmt.Sprintf("%s 的断点已在生效中，这张重复了", owner.name())
+		} else {
+			owner.Shield = true
+			outcome.Effect = fmt.Sprintf("%s ⛔ 架起断点：本回合第一次受到伤害将被抵消", owner.name())
+		}
+
+	case card == cardLoop:
+		tid := nextAliveSeat(players, ownerID, 1)
+		if tid == nil {
+			outcome.TargetID = nil
+			outcome.Effect = "没有可贴死循环的目标"
+			break
+		}
+		outcome.TargetID = tid
+		target := players[*tid]
+		if target.Loop {
+			outcome.Effect = fmt.Sprintf("%s 身上已经有死循环了，这张重复了", target.name())
+			break
+		}
+		target.Loop = true
+		outcome.Effect = fmt.Sprintf("%s 🔂 给 %s 贴上死循环（下回合开始若为奇数血将跳过摸牌）", owner.name(), target.name())
+
+	case card == cardSwap:
+		tid := nextAliveSeat(players, ownerID, 1)
+		if tid == nil {
+			outcome.TargetID = nil
+			outcome.Effect = "没有可交换的目标"
+			break
+		}
+		outcome.TargetID = tid
+		target := players[*tid]
+		aBefore := bitValue(owner.Bits)
+		tBefore := bitValue(target.Bits)
+		owner.Bits, target.Bits = target.Bits, owner.Bits
+		outcome.Effect = fmt.Sprintf("%s 🔁 %s：交换血量 %d ↔ %d（%s 变成 %d 分，%s 变成 %d 分）",
+			owner.name(), target.name(), aBefore, tBefore, owner.name(), bitValue(owner.Bits), target.name(), bitValue(target.Bits))
+		flashType := "hurt"
+		if bitValue(owner.Bits) >= aBefore {
+			flashType = "heal"
+		}
+		outcome.Flash = &cardFlash{SeatID: ownerID, Type: flashType}
+
+	case card == cardShr:
+		tid := nextAliveSeat(players, ownerID, 1)
+		if tid == nil {
+			outcome.TargetID = nil
+			outcome.Effect = "没有可减半的目标"
+			break
+		}
+		outcome.TargetID = tid
+		target := players[*tid]
+		before := bitsToString(target.Bits)
+		if target.Shield {
+			target.Shield = false
+			outcome.Effect = fmt.Sprintf("%s ⏩ 对 %s 执行右移，但被 ⛔ 断点拦截，伤害无效（%s）", owner.name(), target.name(), before)
+			outcome.Flash = &cardFlash{SeatID: *tid, Type: "heal"}
+			break
+		}
+		oldHP := bitValue(target.Bits)
+		newHP := oldHP / 2
+		target.Bits = bitsFromValue(newHP)
+		outcome.Effect = fmt.Sprintf("%s ⏩ %s：%s → %s（血量减半，掉 %d 分）", owner.name(), target.name(), before, bitsToString(target.Bits), oldHP-newHP)
+		outcome.Flash = &cardFlash{SeatID: *tid, Type: "hurt"}
 
 	case card == cardAttack || card == cardPrevAttack:
 		delta := 1
@@ -675,17 +875,23 @@ func applyCard(players []*gamePlayer, ownerID int, card string) cardOutcome {
 		outcome.TargetID = tid
 		target := players[*tid]
 		before := bitsToString(target.Bits)
+		arrow := "⚔️"
+		if card == cardPrevAttack {
+			arrow = "🗡️"
+		}
+		if target.Shield {
+			target.Shield = false
+			outcome.Effect = fmt.Sprintf("%s %s %s：被 ⛔ 断点拦截，伤害无效（%s）", owner.name(), arrow, target.name(), before)
+			outcome.Flash = &cardFlash{SeatID: *tid, Type: "heal"}
+			break
+		}
 		idx := indexOfBit(target.Bits, 1)
 		if idx >= 0 {
 			target.Bits[idx] = 0
-			arrow := "⚔️"
-			if card == cardPrevAttack {
-				arrow = "🗡️"
-			}
-			outcome.Effect = fmt.Sprintf("%s %s %s：%s → %s", owner.Client.name, arrow, target.Client.name, before, bitsToString(target.Bits))
-			outcome.Flash = &cardFlash{SeatID: target.SeatID, Type: "hurt"}
+			outcome.Effect = fmt.Sprintf("%s %s %s：%s → %s", owner.name(), arrow, target.name(), before, bitsToString(target.Bits))
+			outcome.Flash = &cardFlash{SeatID: *tid, Type: "hurt"}
 		} else {
-			outcome.Effect = fmt.Sprintf("%s 没有 1 位，攻击无效", target.Client.name)
+			outcome.Effect = fmt.Sprintf("%s 没有 1 位，攻击无效", target.name())
 		}
 	}
 
