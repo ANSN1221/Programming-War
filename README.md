@@ -145,7 +145,7 @@ go run .              # 默认监听 :8080；可用 -addr 127.0.0.1:9000 或环�
   - 📋 **复制卡**（2 费）：重复自己出牌区里上一张非复制牌的效果（`buildPrevCardMap`），第一张空放。
 - **AI 同步**：`ai.js` 会按周期预算选牌、评估护盾 / 死循环 / 右移 / 交换 / 复制；困难难度只要下一张有正收益就一路爆发到周期用光。
 - **界面**：手牌左上角 ⚡ 费用角标（周期不够的牌自动置灰）、座位面板 `⚡ 已用/上限`、断点与死循环状态标签、规则弹窗更新为九张牌并加「三个新机制」说明、代码终端主题补 5 枚新图标。
-- **测试**：前端 44 条单测（新增右移 / 交换 / 断点拦截 / 死循环 / 复制 / 周期 / 预览 8 条 + 倒置致命警告），后端新增 `TestNewCardsRules`、`TestLoopJudgementSkipsDrawWhenOdd`、`TestInsertRespectsClockCycles`。
+- **测试**：P1 新增 8 条前端单测（右移 / 交换 / 断点拦截 / 死循环 / 复制 / 周期 / 预览 + 倒置致命警告），后端新增 `TestNewCardsRules`、`TestLoopJudgementSkipsDrawWhenOdd`、`TestInsertRespectsClockCycles`（前端全量现为 57 条）。
 
 ## 程序语言角色（P2）
 
@@ -160,7 +160,7 @@ go run .              # 默认监听 :8080；可用 -addr 127.0.0.1:9000 或环�
 | 🗄️ SQL | 重设卡、倒置卡 0 费（不耗周期） | `cardCost(cardKey, role)` |
 | λ Haskell | 手牌上限 +2（最多存 10 张） | `handCap(role)` / 后端 `startRoundLocked` |
 
-前后端规则一一对应（`logic.js` ↔ `game.go`），预览、AI 评估（`ai.js` 按角色折扣算费用）、快照字段 `role` 全部同步；测试：前端 47 条单测（新增角色被动 3 条），后端新增 `TestRolePassives`。
+前后端规则一一对应（`logic.js` ↔ `game.go`），预览、AI 评估（`ai.js` 按角色折扣算费用）、快照字段 `role` 全部同步；测试：P2 新增 3 条前端角色被动单测，身份局 AI 队友识别 1 条（前端全量 57 条），后端新增 `TestRolePassives`。
 
 ## 身份暗牌局与刷机模式（P3）
 
@@ -179,7 +179,8 @@ go run .              # 默认监听 :8080；可用 -addr 127.0.0.1:9000 或环�
 - 信息隐藏：后端 `stateFor` 只给本人返回 `identity`，`phase === 'over'` 时全员公开；单机驱动同理，对局中其他座位 `identity: null`。
 - 单机机器人身份感知：主进程 / 内核线程的机器人会把队友座位作为 `teamIds` 传给 `ai.js chooseAiPlays`，出牌时减少误伤队友；病毒、木马照常各自为战。
 - 身份标签显示在座位面板名字下方（`identity-tag`），手牌区上方提示「🕵️ 你的身份：…」，规则弹窗新增身份局说明，HUD 显示「🕵️ 身份局」。
-- 测试：前端 `p3.test.js` 身份判定 3 条；后端 `TestIdentityMode`（5 种局面 + 4 人房身份分配 + 3 人房经典 + 快照隐藏/结束公开 + 阵营胜负）。
+- 人类提前出局后进入观战：单机驱动每回合约 1.4 秒自动结算（不再等完整思考时间），界面隐藏「立即结算」并提示正在观战，直到阵营分出胜负才弹结算。
+- 测试：前端 `p3.test.js` 身份判定 3 条；后端 `TestIdentityMode`（7 种局面 + 4 人房身份分配 + 3 人房经典 + 快照隐藏/结束公开 + 阵营胜负）与 `TestIdentityModeFourPlayerRoom`（4 人 WebSocket 全流程：身份互不相同、对局中只暴露自己、离场后公开全员身份并校验胜负自洽）。
 
 ### 单机刷机模式（肉鸽 5 关，主菜单「🛠 刷机模式」进入）
 

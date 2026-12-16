@@ -853,7 +853,7 @@ export default function App() {
                 <HandArea snapshot={snapshot} onSelectCard={handleSelectCard} theme={theme} />
 
                 <div className="footer">
-                  {snapshot.phase === 'plan' && (
+                  {snapshot.phase === 'plan' && !(snapshot.mode === 'identity' && myGamePlayer && !myGamePlayer.alive) && (
                     <button type="button" className="btn primary" onClick={handleResolveNow} disabled={myReady}>
                       {myReady ? '⏳ 等待其他玩家…' : '⚡ 立即结算'}
                     </button>
@@ -899,6 +899,9 @@ export default function App() {
                   <span className="footer-hint">
                     {snapshot.phase === 'waiting' && '已进入对局，等待发牌…'}
                     {snapshot.phase === 'plan' && (() => {
+                      if (snapshot.mode === 'identity' && myGamePlayer && !myGamePlayer.alive) {
+                        return '你已出局，正在观战：剩下的玩家会自动出牌并结算，分出胜负后公布所有身份';
+                      }
                       const selType = selKey ? CARD_TYPES[selKey] : null;
                       if (selType && selectionPreview) {
                         return `已选 ${selType.emoji} ${selType.name}：${selectionPreview.text} → 点「＋」插入`;

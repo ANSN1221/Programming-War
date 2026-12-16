@@ -117,3 +117,14 @@ describe('chooseAiPlays', () => {
     expect(chooseAiPlays({ player: dead, players: [dead, foe], level: 'hard', rng: () => 0.5 })).toEqual([]);
   });
 });
+
+describe('身份局 AI 队友识别（teamIds）', () => {
+  it('队友掉血会拉低评分，没有队友标记时同一局面反而更有利', () => {
+    const healthy = [mk(0), mk(1, [1, 1, 1, 1]), mk(2, [1, 1, 1, 1])];
+    const hurtTeammate = [mk(0), mk(1, [0, 0, 0, 1]), mk(2, [1, 1, 1, 1])];
+    const team = new Set([0, 1]);
+    expect(evaluateFor(healthy, 0, team)).toBeGreaterThan(evaluateFor(hurtTeammate, 0, team));
+    // 没有队友概念（经典混战 / 病毒 / 木马）时，别人掉血是好事
+    expect(evaluateFor(healthy, 0, null)).toBeLessThan(evaluateFor(hurtTeammate, 0, null));
+  });
+});
