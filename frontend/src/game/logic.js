@@ -159,6 +159,15 @@ export function previewCardEffect(players, ownerId, cardKey) {
   if (cardKey === 'flip') {
     const low0 = bits[0];
     const low1 = bits[1];
+    // 1 血或 2 血（只剩最低位的一盏灯亮着）：翻到那一盏就直接归零出局，必须明确警告
+    if (bits[2] === 0 && bits[3] === 0 && low0 + low1 === 1) {
+      return {
+        targetId: ownerId,
+        kind: 'risk',
+        lethal: true,
+        text: `⚠ 你现在只有 ${low0 + low1 * 2} 分血：倒置卡有一半概率直接把自己翻到出局，千万别用！`,
+      };
+    }
     if (low0 === 1 && low1 === 1) {
       return { targetId: ownerId, kind: 'risk', text: '最右边两盏灯都亮着，翻了只会掉 1~2 分' };
     }

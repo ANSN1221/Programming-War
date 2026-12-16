@@ -90,7 +90,9 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
   const areaLeft = Math.min(maxPlay, MAX_PLAY - (player.playArea ? player.playArea.length : 0));
   if (areaLeft <= 0 || !player.hand || player.hand.length === 0) return [];
 
-  const count = Math.min(areaLeft, decideAiCount(player, rng));
+  // 困难：不只按 decideAiCount 出牌，只要「再出一张还有正收益」就可以一路爆发到出牌区满（会攒 4 张攻击一轮秒人）
+  const burst = lvl === 'hard';
+  const count = burst ? areaLeft : Math.min(areaLeft, decideAiCount(player, rng));
 
   // 简单：随机抽 count 张（与旧版手感一致）
   if (lvl === 'easy') {
@@ -109,6 +111,7 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
   const picked = [];
 
   for (let step = 0; step < count && hand.length > 0; step++) {
+    const baseline = evaluateFor(sim, myId);
     let bestIndex = 0;
     let bestValue = -Infinity;
     for (let i = 0; i < hand.length; i++) {
@@ -130,6 +133,9 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
         bestIndex = i;
       }
     }
+
+    // 困难爆发：下一张牌已经没有正收益就收手，避免白送血/空放
+    if (burst && bestValue <= baseline + 0.05) break;
 
     const [card] = hand.splice(bestIndex, 1);
     picked.push(card);

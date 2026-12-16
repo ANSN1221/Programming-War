@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chooseAiPlays, evaluateFor, bitScore } from './ai.js';
+import { applyCard } from './logic.js';
 
 function mk(seatId, bits = [1, 1, 1, 1], extra = {}) {
   return {
@@ -65,7 +66,7 @@ describe('chooseAiPlays', () => {
     expect(picked[0]).toBe('attack');
   });
 
-  it('蓄牌型机器人手牌 >= 6 张时最多一次出 3 张', () => {
+  it('蓄牌型机器人手牌 >= 6 张时：简单按数量出 3 张，困难只挑有正收益的牌', () => {
     const me = mk(0, [1, 1, 1, 1], {
       hoarder: true,
       hand: ['attack', 'attack', 'reset', 'reset', 'flip', 'flip'],
@@ -73,8 +74,19 @@ describe('chooseAiPlays', () => {
     const foe = mk(1, [1, 1, 1, 1]);
     const easy = chooseAiPlays({ player: me, players: [me, foe], level: 'easy', rng: () => 0.5 });
     expect(easy).toHaveLength(3);
+    // 困难：两张攻击打完对手还是 12 血（偶数才掉 2），剩下的重设/倒置都没有正收益 → 只出 2 张
     const hard = chooseAiPlays({ player: me, players: [me, foe], level: 'hard', rng: () => 0.5 });
-    expect(hard).toHaveLength(3);
+    expect(hard).toEqual(['attack', 'attack']);
+  });
+
+  it('困难难度：手里攒够攻击牌时会一路爆发，把满血对手一轮打死', () => {
+    const me = mk(0, [1, 1, 1, 1], { hand: ['attack', 'attack', 'attack', 'attack'] });
+    const foe = mk(1, [1, 1, 1, 1]);
+    const picked = chooseAiPlays({ player: me, players: [me, foe], level: 'hard', rng: () => 0.5 });
+    expect(picked).toHaveLength(4);
+    let ps = [me, foe];
+    for (const card of picked) ps = applyCard(ps, 0, card, () => 0.5).players;
+    expect(ps[1].alive).toBe(false);
   });
 
   it('出牌区快满时最多只补到 5 张；已淘汰不出牌', () => {

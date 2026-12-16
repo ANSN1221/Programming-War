@@ -167,4 +167,14 @@ describe('previewCardEffect', () => {
     expect(bothOff.kind).toBe('heal');
     expect(bothOff.text).toContain('只会回 1~2 分');
   });
+
+  it('倒置卡预览：1 血或 2 血时明确警告可能直接出局', () => {
+    const atOne = previewCardEffect([mkPlayer(0, [1, 0, 0, 0]), mkPlayer(1)], 0, 'flip');
+    expect(atOne.lethal).toBe(true);
+    expect(atOne.text).toContain('出局');
+    const atTwo = previewCardEffect([mkPlayer(0, [0, 1, 0, 0]), mkPlayer(1)], 0, 'flip');
+    expect(atTwo.lethal).toBe(true);
+    const atThree = previewCardEffect([mkPlayer(0, [1, 1, 0, 0]), mkPlayer(1)], 0, 'flip');
+    expect(atThree.lethal).toBeUndefined();
+  });
 });
