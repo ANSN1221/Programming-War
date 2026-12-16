@@ -102,7 +102,6 @@ type GamePlayerView struct {
 	HandCount int              `json:"handCount"`
 	PlayArea  []PlayedCardView `json:"playArea"`
 	Flash     string           `json:"flash"`
-	Hoarder   bool             `json:"hoarder"`
 	Ready     bool             `json:"ready"`
 }
 
@@ -132,6 +131,8 @@ type GameStateView struct {
 type Outbound struct {
 	Type     string         `json:"type"`
 	PlayerID string         `json:"playerId,omitempty"`
+	Token    string         `json:"token,omitempty"`   // welcome 下发：断线重连用的会话令牌
+	Resumed  bool           `json:"resumed,omitempty"` // welcome 下发：true 表示这是重连恢复的会话
 	Name     string         `json:"name,omitempty"`
 	Avatar   string         `json:"avatar,omitempty"`
 	RoomID   string         `json:"roomId,omitempty"`

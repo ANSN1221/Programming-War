@@ -1,4 +1,5 @@
 export const MAX_PLAY = 5;
+export const MAX_HAND = 8;
 export const DRAW_PER_ROUND = 3;
 export const INITIAL_BITS = [1, 1, 1, 1];
 export const THINK_TIME = 20;

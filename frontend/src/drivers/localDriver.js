@@ -4,6 +4,7 @@ import {
   CHAT_MAX_MESSAGES,
   DRAW_PER_ROUND,
   INITIAL_BITS,
+  MAX_HAND,
   MAX_PLAY,
   THINK_TIME,
 } from '../game/constants.js';
@@ -223,7 +224,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
 
     for (const p of players) {
       if (!p.alive) continue;
-      for (let k = 0; k < DRAW_PER_ROUND; k++) p.hand.push(randomCard());
+      for (let k = 0; k < DRAW_PER_ROUND && p.hand.length < MAX_HAND; k++) p.hand.push(randomCard());
     }
     publish();
 

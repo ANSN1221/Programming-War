@@ -6,11 +6,13 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 )
 
 func main() {
 	addr := flag.String("addr", envOr("ADDR", ":8080"), "HTTP 监听地址")
+	staticDir := flag.String("static", envOr("STATIC_DIR", ""), "前端构建产物目录（留空则自动查找 frontend/dist）")
 	flag.Parse()
 
 	hub := NewHub()
@@ -20,6 +22,18 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("/ws", hub.serveWS)
+
+	// 托管前端构建产物：页面和 /ws 同源，浏览器就能用同源地址连回本服务，不必另挂反代
+	dir := *staticDir
+	if dir == "" {
+		dir = findStaticDir()
+	}
+	if dir != "" {
+		mux.Handle("/", http.FileServer(http.Dir(dir)))
+		log.Printf("serving frontend from %s", dir)
+	} else {
+		log.Printf("frontend build not found (frontend/dist/index.html); only /ws and /healthz are served — run `npm run build` in frontend/ or pass -static")
+	}
 
 	server := &http.Server{
 		Addr:              *addr,
@@ -37,4 +51,14 @@ func envOr(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// findStaticDir 按常见启动位置查找前端构建产物目录。
+func findStaticDir() string {
+	for _, candidate := range []string{"frontend/dist", "../frontend/dist", "./dist"} {
+		if info, err := os.Stat(filepath.Join(candidate, "index.html")); err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	return ""
 }

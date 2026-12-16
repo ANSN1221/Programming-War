@@ -22,6 +22,7 @@ var cardKeys = []string{cardReset, cardFlip, cardAttack, cardPrevAttack}
 const (
 	gameThinkSeconds = 20
 	gameMaxPlay      = 5
+	gameMaxHand      = 8 // 手牌上限：攒满后本回合不再摸牌（与前端 constants.js 的 MAX_HAND 一致）
 	gameDrawPerRound = 3
 	initialBitCount  = 4
 )
@@ -182,7 +183,7 @@ func (h *Hub) startRoundLocked(room *Room, g *Game) {
 		if p == nil || !p.Alive || p.Left {
 			continue
 		}
-		for k := 0; k < gameDrawPerRound; k++ {
+		for k := 0; k < gameDrawPerRound && len(p.Hand) < gameMaxHand; k++ {
 			p.Hand = append(p.Hand, randomCard())
 		}
 	}

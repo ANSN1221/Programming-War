@@ -5,7 +5,7 @@ const DEFAULT_WS_PORT = 8080;
 
 /*
  * 房间服务地址：
- * - http(s) 页面走同源 /ws：开发/预览时由 Vite 代理到 Go 后端，正式部署时由 Go 托管同源转发
+ * - http(s) 页面走同源 /ws：开发/预览时由 Vite 代理到 Go 后端，正式部署时由 Go 后端直接托管前端（同源）
  * - file:// 单文件打开时没有同源服务，默认连本机 Go 后端（可用 VITE_LOBBY_WS_URL 覆盖）
  */
 export function resolveLobbyUrl() {
@@ -32,11 +32,16 @@ function toChatMessage(raw) {
 
 /*
  * 房间连接：页面在线时持续连接后端，接收固定房间概览（菜单页也可见谁在等待）；
- * 进入匹配后额外发送 join 加入对应人数的房间，负责聊天收发与对局状态推送；
+ * 进入匹配后加入对应人数的房间，负责聊天收发与对局状态推送；
  * 房间满员后收到服务端的 game_start（已排座的玩家名单），随后每个阶段变化都会推来 game_state。
  * 对局快照不放在 React state 里（避免每秒倒计时引发整个页面重渲染），
  * 而是放在 ref 存储里，由联网驱动通过 getGameState / subscribeGameState 订阅。
- * 后端不可用时自动退回本地模式（只回显自己的消息，不广播），不影响单机流程。
+ *
+ * 断线重连：
+ * - 连上后服务端在 welcome 里下发会话 token；连接意外断开时按退避（0.5s → 8s 封顶）自动重连
+ * - 重连时把 token 带在地址 ?token= 里；对局进行中服务端会保留座位 20 秒，重连成功即恢复原身份与对局
+ * - 主动退出（离开匹配/返回菜单/组件卸载）会发送 leave 并清空 token，下次从新会话开始
+ * - 后端不可用时自动退回本地模式（只回显自己的消息，不广播），不影响单机流程
  */
 export function useLobbyChat(active, roomSize, playerName = '玩家') {
   const [messages, setMessages] = useState([]);
@@ -48,6 +53,7 @@ export function useLobbyChat(active, roomSize, playerName = '玩家') {
   const [game, setGame] = useState(null);
 
   const wsRef = useRef(null);
+  const tokenRef = useRef(null);
   const localSeqRef = useRef(0);
   const nameRef = useRef(playerName);
   nameRef.current = playerName;
@@ -74,80 +80,123 @@ export function useLobbyChat(active, roomSize, playerName = '玩家') {
     setError('');
     setStatus('connecting');
 
-    let socket;
-    try {
-      socket = new WebSocket(resolveLobbyUrl());
-    } catch {
-      setStatus('offline');
-      return undefined;
-    }
-    wsRef.current = socket;
     let closedByUs = false;
+    let retryTimer = null;
+    let retryCount = 0;
 
-    socket.onopen = () => {
-      // 菜单页只观察房间概览，不加入任何房间；进入匹配后才发送 join
-      if (roomSize) {
-        socket.send(JSON.stringify({ type: 'join', roomSize, name: nameRef.current }));
-      }
-    };
+    function scheduleRetry() {
+      if (closedByUs || retryTimer) return;
+      retryCount = Math.min(retryCount + 1, 5);
+      const delay = Math.min(500 * 2 ** (retryCount - 1), 8000);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        connect();
+      }, delay);
+    }
 
-    socket.onmessage = event => {
-      let payload;
+    function sendJoin(socket) {
+      if (!roomSize || !socket || socket.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify({ type: 'join', roomSize, name: nameRef.current }));
+    }
+
+    function connect() {
+      if (closedByUs) return;
+      const base = resolveLobbyUrl();
+      const token = tokenRef.current;
+      const url = token ? `${base}${base.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}` : base;
+
+      let socket;
       try {
-        payload = JSON.parse(event.data);
+        socket = new WebSocket(url);
       } catch {
+        setStatus('offline');
+        scheduleRetry();
         return;
       }
-      if (payload.type === 'welcome' || payload.type === 'joined') {
-        setMyPlayerId(payload.playerId || null);
-        setStatus('online');
-      }
-      if (payload.type === 'rooms') {
-        setRooms(payload.rooms || []);
-      } else if (payload.type === 'joined') {
-        setError('');
-        setMembers(payload.members || []);
-        setMessages((payload.history || []).map(toChatMessage).slice(-CHAT_MAX_MESSAGES));
-      } else if (payload.type === 'room') {
-        setMembers(payload.members || []);
-      } else if (payload.type === 'chat' && payload.message) {
-        const next = toChatMessage(payload.message);
-        setMessages(prev => [...prev, next].slice(-CHAT_MAX_MESSAGES));
-      } else if (payload.type === 'game_start') {
-        setGame({
-          roomId: payload.roomId || '',
-          roomSize: payload.roomSize,
-          mySeatId: payload.mySeatId,
-          players: payload.players || [],
-        });
-      } else if (payload.type === 'game_state' && payload.state) {
-        const currentStore = gameStoreRef.current;
-        currentStore.state = payload.state;
-        for (const listener of [...currentStore.listeners]) listener(payload.state);
-      } else if (payload.type === 'error') {
-        setError(payload.error || '操作失败');
-      }
-    };
+      wsRef.current = socket;
 
-    socket.onclose = () => {
-      if (wsRef.current === socket) wsRef.current = null;
-      if (closedByUs) return;
-      setMyPlayerId(null);
-      setRooms([]);
-      setStatus('offline');
-    };
+      socket.onmessage = event => {
+        if (wsRef.current !== socket) return;
+        let payload;
+        try {
+          payload = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (payload.type === 'welcome') {
+          // 服务端下发的会话令牌：断线重连时凭它找回原身份
+          if (payload.token) tokenRef.current = payload.token;
+          retryCount = 0;
+          setMyPlayerId(payload.playerId || null);
+          setStatus('online');
+          // 新会话（非重连恢复）且处于匹配中：立刻加入房间；重连恢复时服务端已自动带回原房间
+          if (!payload.resumed) sendJoin(socket);
+        } else if (payload.type === 'joined') {
+          setMyPlayerId(payload.playerId || null);
+          setStatus('online');
+          setError('');
+          setMembers(payload.members || []);
+          setMessages((payload.history || []).map(toChatMessage).slice(-CHAT_MAX_MESSAGES));
+        } else if (payload.type === 'rooms') {
+          setRooms(payload.rooms || []);
+        } else if (payload.type === 'room') {
+          setMembers(payload.members || []);
+        } else if (payload.type === 'chat' && payload.message) {
+          const next = toChatMessage(payload.message);
+          setMessages(prev => [...prev, next].slice(-CHAT_MAX_MESSAGES));
+        } else if (payload.type === 'game_start') {
+          setGame({
+            roomId: payload.roomId || '',
+            roomSize: payload.roomSize,
+            mySeatId: payload.mySeatId,
+            players: payload.players || [],
+          });
+        } else if (payload.type === 'game_state' && payload.state) {
+          const currentStore = gameStoreRef.current;
+          currentStore.state = payload.state;
+          for (const listener of [...currentStore.listeners]) listener(payload.state);
+        } else if (payload.type === 'error') {
+          setError(payload.error || '操作失败');
+        }
+      };
+
+      socket.onclose = () => {
+        if (wsRef.current !== socket) return; // 已被新连接替换或我们主动关闭
+        wsRef.current = null;
+        if (closedByUs) return;
+        // 意外断开：保留 token 和已有界面状态，退避后自动重连（对局中可恢复原座位）
+        setStatus('offline');
+        scheduleRetry();
+      };
+
+      socket.onerror = () => {
+        // 浏览器随后会触发 onclose，统一在那里重连
+      };
+    }
+
+    connect();
 
     return () => {
       closedByUs = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      const socket = wsRef.current;
+      if (wsRef.current === socket) wsRef.current = null;
       try {
-        if (socket.readyState === WebSocket.OPEN) {
+        if (socket && socket.readyState === WebSocket.OPEN) {
           socket.send(JSON.stringify({ type: 'leave' }));
         }
       } catch {
         // 关闭阶段忽略发送失败
       }
-      socket.close();
-      if (wsRef.current === socket) wsRef.current = null;
+      try {
+        socket?.close();
+      } catch {
+        // ignore
+      }
+      tokenRef.current = null;
       gameStoreRef.current.state = null;
     };
   }, [active, roomSize]);

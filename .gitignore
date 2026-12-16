@@ -1,7 +1,5 @@
-# 依赖与构建产物
+# 依赖（构建产物 frontend/dist 随仓库提交，新克隆即可双击根目录 index.html 运行）
 node_modules/
-dist/
-frontend/dist/
 *.local
 
 # Go 后端
@@ -10,6 +8,12 @@ backend/*.test
 backend/*.out
 coverage.out
 *.prof
+# 本地编译的二进制（不入库，曾误提交的 programming-war-linux 已移除）
+programming-war-linux
+programming-war-darwin
+programming-war-windows.exe
+programming-war-backend
+backend/backend
 
 # 环境变量（.env.example 可提交）
 .env

@@ -191,37 +191,37 @@ func TestRoomsOverviewShowsWaitingPlayersToEveryone(t *testing.T) {
 		}
 	}
 
-	// 阿甲进入 3 人房等待：未加入任何房间的观察者也能看到他的名字
+	// 阿甲进入 2 人房等待：未加入任何房间的观察者也能看到他的名字
 	alice := dialTestClient(t, server)
 	readUntil(t, alice, OutWelcome)
-	sendTestMsg(t, alice, Inbound{Type: InJoin, RoomSize: 3, Name: "阿甲"})
+	sendTestMsg(t, alice, Inbound{Type: InJoin, RoomSize: 2, Name: "阿甲"})
 	readUntil(t, alice, OutJoined)
 	rooms := readRoomsUntil(t, observer, func(rooms []RoomView) bool {
-		room := findRoomBySize(rooms, 3)
+		room := findRoomBySize(rooms, 2)
 		return room != nil && len(room.Members) == 1 && room.Members[0].Name == "阿甲"
 	})
-	if room := findRoomBySize(rooms, 2); room == nil || len(room.Members) != 0 {
-		t.Fatalf("2-player room should stay empty, got %+v", room)
+	if room := findRoomBySize(rooms, 3); room == nil || len(room.Members) != 0 {
+		t.Fatalf("3-player room should stay empty, got %+v", room)
 	}
 
-	// 阿乙进入同一个 3 人房等待，房满后自动开局；所有人都能看到该房已满
+	// 阿乙进入同一个 2 人房等待，房满后自动开局；所有人都能看到该房已满
 	bob := dialTestClient(t, server)
 	readUntil(t, bob, OutWelcome)
-	sendTestMsg(t, bob, Inbound{Type: InJoin, RoomSize: 3, Name: "阿乙"})
+	sendTestMsg(t, bob, Inbound{Type: InJoin, RoomSize: 2, Name: "阿乙"})
 	readUntil(t, bob, OutJoined)
 	readRoomsUntil(t, observer, func(rooms []RoomView) bool {
-		room := findRoomBySize(rooms, 3)
+		room := findRoomBySize(rooms, 2)
 		return room != nil && room.Full && room.Started
 	})
 
 	carol := dialTestClient(t, server)
 	readUntil(t, carol, OutWelcome)
-	sendTestMsg(t, carol, Inbound{Type: InJoin, RoomSize: 3, Name: "阿丙"})
+	sendTestMsg(t, carol, Inbound{Type: InJoin, RoomSize: 2, Name: "阿丙"})
 	if msg := readUntil(t, carol, OutError); !strings.Contains(msg.Error, "房间人数已满") {
-		t.Fatalf("expected room full error for 3-player room, got %q", msg.Error)
+		t.Fatalf("expected room full error for 2-player room, got %q", msg.Error)
 	}
 	readRoomsUntil(t, observer, func(rooms []RoomView) bool {
-		room := findRoomBySize(rooms, 3)
+		room := findRoomBySize(rooms, 2)
 		return room != nil && room.Full && room.Started
 	})
 
@@ -229,14 +229,14 @@ func TestRoomsOverviewShowsWaitingPlayersToEveryone(t *testing.T) {
 	sendTestMsg(t, alice, Inbound{Type: InLeave})
 	sendTestMsg(t, bob, Inbound{Type: InLeave})
 	readRoomsUntil(t, observer, func(rooms []RoomView) bool {
-		room := findRoomBySize(rooms, 3)
+		room := findRoomBySize(rooms, 2)
 		return room != nil && !room.Full && !room.Started && len(room.Members) == 0
 	})
 	dave := dialTestClient(t, server)
 	readUntil(t, dave, OutWelcome)
-	sendTestMsg(t, dave, Inbound{Type: InJoin, RoomSize: 3, Name: "阿丁"})
-	if joined := readUntil(t, dave, OutJoined); joined.RoomID != "room_3" {
-		t.Fatalf("expected fixed room_3 to be reusable, got %+v", joined)
+	sendTestMsg(t, dave, Inbound{Type: InJoin, RoomSize: 2, Name: "阿丁"})
+	if joined := readUntil(t, dave, OutJoined); joined.RoomID != "room_2" {
+		t.Fatalf("expected fixed room_2 to be reusable, got %+v", joined)
 	}
 }
 

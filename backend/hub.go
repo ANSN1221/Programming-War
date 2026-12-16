@@ -1,10 +1,14 @@
 package main
 
 import (
+	crand "crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/rand"
 	"net/http"
+	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -12,13 +16,51 @@ import (
 	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/time/rate"
 )
+
+// maxOnlineConnections 是在线连接上限，防止被大量空连接拖垮内存与广播。
+const maxOnlineConnections = 200
+
+// allowedOrigins 是额外放行的跨域来源（逗号分隔的完整 origin，如 https://game.example.com）。
+// 同源请求（Origin 的 host 与请求 Host 一致）始终放行；没有 Origin 头的非浏览器客户端也放行。
+var allowedOrigins = parseAllowedOrigins(os.Getenv("ALLOWED_ORIGINS"))
+
+func parseAllowedOrigins(raw string) []string {
+	var list []string
+	for _, part := range strings.Split(raw, ",") {
+		if item := strings.TrimRight(strings.TrimSpace(part), "/"); item != "" {
+			list = append(list, item)
+		}
+	}
+	return list
+}
+
+// originAllowed 校验 WebSocket 握手的 Origin，防跨站 WebSocket 劫持（CSWSH）。
+func originAllowed(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	for _, allowed := range allowedOrigins {
+		if strings.EqualFold(strings.TrimRight(origin, "/"), allowed) {
+			return true
+		}
+	}
+	return false
+}
 
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	// 本地开发与联调阶段不限制来源；正式部署时再按实际域名收紧
-	CheckOrigin: func(*http.Request) bool { return true },
+	CheckOrigin:     originAllowed,
 }
 
 // 固定房间：全服只有 2/3/4 人各一个房间，不再按需创建无限新房间。
@@ -34,7 +76,7 @@ type Hub struct {
 	mu         sync.Mutex
 	rooms      map[string]*Room
 	clients    map[*Client]struct{} // 所有在线连接（含未加入房间、仅观察房间概览的客户端）
-	nextRoom   int64                // 仅旧无限房间逻辑使用（已停用，保留字段备查）
+	tokens     map[string]*Client   // 会话令牌 → 客户端，用于断线重连时找回原身份
 	nextPlayer int64
 	chatSeq    int64
 }
@@ -65,6 +107,7 @@ func NewHub() *Hub {
 	return &Hub{
 		rooms:   rooms,
 		clients: make(map[*Client]struct{}),
+		tokens:  make(map[string]*Client),
 	}
 }
 
@@ -75,15 +118,27 @@ func (h *Hub) newClient(conn *websocket.Conn) *Client {
 	h.mu.Unlock()
 
 	return &Client{
-		hub:    h,
-		conn:   conn,
-		send:   make(chan []byte, 64),
-		done:   make(chan struct{}),
-		id:     fmt.Sprintf("p_%d", seq),
-		name:   defaultPlayerName(),
-		avatar: avatars[int((seq-1)%int64(len(avatars)))],
-		seq:    seq,
+		hub:     h,
+		conn:    conn,
+		send:    make(chan []byte, 64),
+		done:    make(chan struct{}),
+		id:      fmt.Sprintf("p_%d", seq),
+		name:    defaultPlayerName(),
+		avatar:  avatars[int((seq-1)%int64(len(avatars)))],
+		seq:     seq,
+		token:   newSessionToken(),
+		limiter: rate.NewLimiter(rate.Limit(messageRatePerSecond), messageBurst),
 	}
+}
+
+// newSessionToken 生成 128 位随机会话令牌（hex）。
+func newSessionToken() string {
+	b := make([]byte, 16)
+	if _, err := crand.Read(b); err != nil {
+		// crypto/rand 不可用属于极端异常，用序号兜底避免空令牌
+		return fmt.Sprintf("fallback-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
 }
 
 // defaultPlayerName 生成匿名默认昵称：玩家 + 随机五位数字。
@@ -126,26 +181,6 @@ func (h *Hub) join(c *Client, roomSize int, rawName string) error {
 	if providedName != "" {
 		c.name = providedName
 	}
-	/* 旧的无限房间匹配逻辑（已停用，保留备查，不删除）：
-	var room *Room
-	for _, candidate := range h.rooms {
-		if candidate.Size != roomSize || candidate.Started || len(candidate.Members) >= candidate.Size {
-			continue
-		}
-		if room == nil || candidate.ID < room.ID {
-			room = candidate
-		}
-	}
-	if room == nil {
-		h.nextRoom++
-		room = &Room{
-			ID:      fmt.Sprintf("room_%d", h.nextRoom),
-			Size:    roomSize,
-			Members: make(map[*Client]struct{}),
-		}
-		h.rooms[room.ID] = room
-	}
-	*/
 	// 固定房间：每个人数只有一个房间，满员/开局后拒绝新玩家进入
 	room := h.rooms[fixedRoomID(roomSize)]
 	if room == nil {
@@ -325,9 +360,6 @@ func (h *Hub) leave(c *Client) {
 	}
 
 	if len(room.Members) == 0 {
-		/* 旧的无限房间回收逻辑（已停用，保留备查，不删除）：
-		delete(h.rooms, room.ID)
-		*/
 		// 固定房间：空了只重置等待状态，房间本身保留在 Hub 里
 		room.resetLocked()
 		h.mu.Unlock()
@@ -410,6 +442,7 @@ func (h *Hub) broadcastRooms() {
 func (h *Hub) registerClient(c *Client) {
 	h.mu.Lock()
 	h.clients[c] = struct{}{}
+	h.tokens[c.token] = c
 	h.mu.Unlock()
 }
 
