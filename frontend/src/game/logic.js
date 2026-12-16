@@ -39,20 +39,26 @@ export function prevAliveSeat(players, seatId) {
 
 /* 角色被动：汇编 ASM 每回合 4 个周期，其余 3 个；bonus 是刷机模式的插件加成 */
 export function cyclesMax(role, bonus = 0) {
-  return (role === 'asm' ? CLOCK_CYCLES + 1 : CLOCK_CYCLES) + (bonus || 0);
+  const base = role === 'asm' ? CLOCK_CYCLES + 1 : CLOCK_CYCLES;
+  return Math.max(1, base + (bonus || 0)); // 环境词缀可能扣周期，最少保留 1 个
 }
 
-/* 角色被动：SQL 的重设卡、倒置卡 0 费；discount2 是刷机模式「精简指令集」：2 费牌减 1 费 */
-export function cardCost(cardKey, role, discount2 = false) {
+/*
+ * 角色被动：SQL 的重设卡、倒置卡 0 费
+ * 刷机插件：discount2「精简指令集」让 2 费牌减 1 费；discount1「内联展开」让基础 1 费牌变成 0 费
+ */
+export function cardCost(cardKey, role, discount2 = false, discount1 = false) {
   if (role === 'sql' && (cardKey === 'reset' || cardKey === 'flip')) return 0;
-  let cost = CARD_TYPES[cardKey]?.cost ?? 1;
+  const base = CARD_TYPES[cardKey]?.cost ?? 1;
+  if (discount1 && base === 1) return 0;
+  let cost = base;
   if (discount2 && cost >= 2) cost -= 1;
   return cost;
 }
 
 export function cyclesUsed(player) {
   return (player?.playArea || []).reduce(
-    (sum, item) => sum + cardCost(item.card, player.role, Boolean(player.discount2)),
+    (sum, item) => sum + cardCost(item.card, player.role, Boolean(player.discount2), Boolean(player.discount1)),
     0,
   );
 }
@@ -63,11 +69,11 @@ export function cyclesLeft(player) {
 
 /* 角色被动：Python 每回合摸 4 张；Haskell 手牌上限 10 张；bonus 是刷机模式的插件加成 */
 export function drawCount(role, bonus = 0) {
-  return DRAW_PER_ROUND + (role === 'python' ? 1 : 0) + (bonus || 0);
+  return Math.max(1, DRAW_PER_ROUND + (role === 'python' ? 1 : 0) + (bonus || 0)); // 最少摸 1 张
 }
 
 export function handCap(role, bonus = 0) {
-  return MAX_HAND + (role === 'haskell' ? 2 : 0) + (bonus || 0);
+  return Math.max(3, MAX_HAND + (role === 'haskell' ? 2 : 0) + (bonus || 0)); // 代价型插件会扣上限，最低 3 张
 }
 
 /* 复制卡：找自己出牌区里上一张「非复制」的牌（连续多张复制都指向同一张源头牌），没有则返回 null */
@@ -82,7 +88,7 @@ export function effectivePrevCard(playArea) {
 /* 这张牌实际作用在谁身上（复制卡按它复制的那张牌算） */
 export function previewTargetId(players, ownerId, cardKey, prevCard = null) {
   const eff = cardKey === 'copy' ? prevCard : cardKey;
-  if (eff === 'attack' || eff === 'shr' || eff === 'swap' || eff === 'loop') {
+  if (eff === 'attack' || eff === 'shr' || eff === 'swap' || eff === 'loop' || eff === 'skip') {
     return nextAliveSeat(players, ownerId);
   }
   if (eff === 'prevAttack') return prevAliveSeat(players, ownerId);
@@ -213,6 +219,28 @@ export function applyCard(players, ownerId, cardKey, rng = Math.random, prevCard
       targetId = null;
       effect = '没有可贴死循环的目标';
     }
+  } else if (cardKey === 'skip') {
+    const tid = nextAliveSeat(next, ownerId);
+    if (tid !== null) {
+      targetId = tid;
+      const target = next[tid];
+      if (target.skipOnce) {
+        effect = `${target.name} 已经被贴过跳过卡了，这张重复了`;
+      } else {
+        target.skipOnce = true;
+        effect = `${actor.name} ⏭️ 给 ${target.name} 贴上跳过卡（下回合跳过摸牌）`;
+      }
+    } else {
+      targetId = null;
+      effect = '没有可贴跳过卡的目标';
+    }
+  } else if (cardKey === 'reverse') {
+    const before = bitsToString(actor.bits);
+    const oldHp = bitValue(actor.bits);
+    actor.bits = actor.bits.map(bit => (bit ? 0 : 1));
+    const newHp = bitValue(actor.bits);
+    effect = `${actor.name} 🔃 反转：${before} → ${bitsToString(actor.bits)}（15 − ${oldHp} = ${newHp} 分）`;
+    flash = { seatId: ownerId, type: newHp > oldHp ? 'heal' : 'hurt' };
   } else if (cardKey === 'swap') {
     const tid = nextAliveSeat(next, ownerId);
     if (tid !== null) {
@@ -241,6 +269,20 @@ export function applyCard(players, ownerId, cardKey, rng = Math.random, prevCard
         target.shield = false;
         effect = `${actor.name} ⏩ 对 ${target.name} 执行右移，但被 ⛔ 断点拦截，伤害无效（${before}）`;
         flash = { seatId: tid, type: 'heal' };
+      } else if (target.mirror) {
+        target.mirror = false;
+        if (actor.shield) {
+          actor.shield = false;
+          effect = `${actor.name} ⏩ 对 ${target.name} 执行右移，被 🪞 反弹，但 ${actor.name} 自己的 ⛔ 断点把反弹挡掉了（${before}）`;
+          flash = { seatId: tid, type: 'heal' };
+        } else {
+          const aBefore = bitsToString(actor.bits);
+          const aHp = bitValue(actor.bits);
+          const newA = Math.floor(aHp / 2);
+          actor.bits = bitsFromValue(newA);
+          effect = `${actor.name} ⏩ ${target.name}：被 🪞 反弹，右移落回 ${actor.name} 自己头上（${aBefore} → ${bitsToString(actor.bits)}，掉 ${aHp - newA} 分）`;
+          flash = { seatId: ownerId, type: 'hurt' };
+        }
       } else {
         target.bits = bitsFromValue(newHp);
         effect = `${actor.name} ⏩ ${target.name}：${before} → ${bitsToString(target.bits)}（血量减半，掉 ${oldHp - newHp} 分）`;
@@ -263,6 +305,21 @@ export function applyCard(players, ownerId, cardKey, rng = Math.random, prevCard
         target.shield = false;
         effect = `${actor.name} ${arrow} ${target.name}：被 ⛔ 断点拦截，伤害无效（${before}）`;
         flash = { seatId: tid, type: 'heal' };
+      } else if (target.mirror) {
+        target.mirror = false;
+        const reflectIdx = actor.role === 'c' ? target.bits.lastIndexOf(1) : target.bits.indexOf(1);
+        if (reflectIdx < 0) {
+          effect = `${target.name} 没有亮着的灯，反弹落空`;
+        } else if (actor.shield) {
+          actor.shield = false;
+          effect = `${actor.name} ${arrow} ${target.name}：被 🪞 反弹，但 ${actor.name} 自己的 ⛔ 断点把反弹挡掉了（${before}）`;
+          flash = { seatId: tid, type: 'heal' };
+        } else {
+          const aBefore = bitsToString(actor.bits);
+          actor.bits[reflectIdx] = 0;
+          effect = `${actor.name} ${arrow} ${target.name}：被 🪞 反弹，伤害弹回给 ${actor.name}（${aBefore} → ${bitsToString(actor.bits)}）`;
+          flash = { seatId: ownerId, type: 'hurt' };
+        }
       } else {
         // C 语言被动：攻击 / 逆袭改为清掉目标最高位（最左边亮着的灯），单次伤害最大
         const i = actor.role === 'c' ? target.bits.lastIndexOf(1) : target.bits.indexOf(1);
@@ -281,7 +338,16 @@ export function applyCard(players, ownerId, cardKey, rng = Math.random, prevCard
   }
 
   for (const p of next) {
-    if (p.alive && p.bits.every(b => b === 0)) p.alive = false;
+    if (p.alive && p.bits.every(b => b === 0)) {
+      // 刷机插件「🧯 异常捕获」：每关第一次致命伤害时保留 1 分血，不触发时正常出局
+      if (p.cheatDeath && !p.cheatDeathUsed) {
+        p.bits = bitsFromValue(1);
+        p.cheatDeathUsed = true;
+        effect += `（🧯 ${p.name} 触发异常捕获：保留 1 分血，免于出局）`;
+      } else {
+        p.alive = false;
+      }
+    }
   }
 
   return { players: next, effect, targetId, flash };
@@ -362,6 +428,39 @@ export function previewCardEffect(players, ownerId, cardKey) {
     return { targetId: ownerId, kind: 'heal', text: '给自己架起断点：本回合第一次被别人打时，伤害无效' };
   }
 
+  if (cardKey === 'reverse') {
+    const oldHp = bitValue(bits);
+    const newHp = 15 - oldHp;
+    if (newHp === 0) {
+      return { targetId: ownerId, kind: 'risk', lethal: true, text: '⚠ 你现在是满血 15 分，反转后会变成 0 分直接出局，千万别用！' };
+    }
+    return {
+      targetId: ownerId,
+      kind: newHp > oldHp ? 'heal' : 'risk',
+      text: `把自己全部灯翻转：${bitsToString(bits)} → ${bitsToString(bits.map(bit => (bit ? 0 : 1)))}（15 − ${oldHp} = ${newHp} 分${newHp > oldHp ? '，回血！' : '，会掉血！'}）`,
+    };
+  }
+
+  if (cardKey === 'mirror') {
+    if (actor.mirror) {
+      return { targetId: ownerId, kind: 'risk', text: '反弹已经在生效中了，再插一张会浪费' };
+    }
+    return { targetId: ownerId, kind: 'heal', text: '给自己挂 🪞 反弹：本回合第一次被别人攻击 / 逆袭 / 右移时，伤害原样弹回给对方' };
+  }
+
+  if (cardKey === 'skip') {
+    const tid = nextAliveSeat(players, ownerId);
+    if (tid === null) return { targetId: null, kind: 'risk', text: '没有可贴跳过卡的目标' };
+    const target = players[tid];
+    if (target.skipOnce) return { targetId: tid, kind: 'risk', text: `${target.name} 已经被贴过跳过卡了，重复贴会浪费` };
+    const handCount = Array.isArray(target.hand) ? target.hand.length : target.handCount;
+    return {
+      targetId: tid,
+      kind: 'hurt',
+      text: `给 ${target.name} 贴跳过卡：TA 下回合跳过摸牌${Number.isFinite(handCount) ? `（TA 现在有 ${handCount} 张手牌）` : ''}`,
+    };
+  }
+
   if (cardKey === 'loop') {
     const tid = nextAliveSeat(players, ownerId);
     if (tid === null) return { targetId: null, kind: 'risk', text: '没有可贴死循环的目标' };
@@ -405,6 +504,9 @@ export function previewCardEffect(players, ownerId, cardKey) {
     if (target.shield) {
       return { targetId: tid, kind: 'risk', text: `${target.name} 有 ⛔ 断点护盾，这次伤害会被挡掉` };
     }
+    if (target.mirror) {
+      return { targetId: tid, kind: 'risk', text: `${target.name} 有 🪞 反弹，这一下右移会弹回你自己头上！` };
+    }
     const lethal = newHp === 0;
     return {
       targetId: tid,
@@ -420,6 +522,9 @@ export function previewCardEffect(players, ownerId, cardKey) {
     const target = players[tid];
     if (target.shield) {
       return { targetId: tid, kind: 'risk', text: `${target.name} 有 ⛔ 断点护盾，这次伤害会被挡掉` };
+    }
+    if (target.mirror) {
+      return { targetId: tid, kind: 'risk', text: `${target.name} 有 🪞 反弹，这一下攻击会弹回你自己身上！` };
     }
     const i = actor.role === 'c' ? target.bits.lastIndexOf(1) : target.bits.indexOf(1);
     if (i < 0) return { targetId: tid, kind: 'risk', text: `${target.name} 没有亮着的灯` };

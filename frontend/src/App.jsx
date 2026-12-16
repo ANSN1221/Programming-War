@@ -21,6 +21,7 @@ import {
   CARD_TYPES,
   ROLE_KEYS,
   ROLES,
+  RUN_AFFIXES,
   RUN_STAGES,
   SPEED_OPTIONS,
   THINK_TIME,
@@ -29,6 +30,7 @@ import {
   emptyRunMods,
   isAttackCard,
   normalizeRole,
+  rollRunAffixes,
   rollRunUpgrades,
   runModsSummary,
 } from './game/constants.js';
@@ -425,8 +427,9 @@ export default function App() {
   }
 
   /* ===== 刷机模式（单机肉鸽 5 关） ===== */
-  function beginRunStage(stageIndex, mods, runRole) {
+  function beginRunStage(stageIndex, mods, runRole, affixes) {
     const stage = RUN_STAGES[stageIndex];
+    const affix = affixes?.[stageIndex] || 'none';
     const finalName = normalizeName(playerName) || playerName;
     const baseSeats = createSeats(stage.size, finalName);
     const botSeats = fillWithBots(baseSeats);
@@ -438,6 +441,7 @@ export default function App() {
       speed,
       role: runRole,
       mods,
+      affix,
     });
     localDriver.start();
     fxSeenRef.current = createFxSeen();
@@ -449,26 +453,26 @@ export default function App() {
     setSeats(botSeats);
     setIsOnlineGame(false);
     setDriver(localDriver);
-    setRun({ active: true, stageIndex, mods, role: runRole, status: 'playing', choices: [] });
+    setRun({ active: true, stageIndex, mods, role: runRole, status: 'playing', choices: [], affixes });
     setPhase('game');
   }
 
   function handleStartRun() {
     SFX.resume();
     SFX.click();
-    beginRunStage(0, emptyRunMods(), normalizeRole(role) || 'random');
+    beginRunStage(0, emptyRunMods(), normalizeRole(role) || 'random', rollRunAffixes());
   }
 
   function handlePickRunUpgrade(key) {
     SFX.click();
     if (!run) return;
-    beginRunStage(run.stageIndex + 1, applyRunUpgrade(run.mods, key), run.role);
+    beginRunStage(run.stageIndex + 1, applyRunUpgrade(run.mods, key), run.role, run.affixes);
   }
 
   function handleRestartRun() {
     SFX.resume();
     SFX.click();
-    beginRunStage(0, emptyRunMods(), run?.role || normalizeRole(role) || 'random');
+    beginRunStage(0, emptyRunMods(), run?.role || normalizeRole(role) || 'random', rollRunAffixes());
   }
 
   function handleRestart() {
@@ -817,11 +821,15 @@ export default function App() {
             {phase === 'game' && snapshot && driver && (
               <>
                 <Hud mode="game" snapshot={snapshot} />
-                {run && run.active && (
-                  <div className="run-banner" role="status">
-                    🛠 刷机模式 · 第 {Math.min(run.stageIndex + 1, RUN_STAGES.length)}/{RUN_STAGES.length} 关「{RUN_STAGES[Math.min(run.stageIndex, RUN_STAGES.length - 1)].name}」 · 插件：{runModsSummary(run.mods)}
-                  </div>
-                )}
+                {run && run.active && (() => {
+                  const idx = Math.min(run.stageIndex, RUN_STAGES.length - 1);
+                  const affix = RUN_AFFIXES[run.affixes?.[idx] || 'none'] || RUN_AFFIXES.none;
+                  return (
+                    <div className="run-banner" role="status">
+                      🛠 刷机模式 · 第 {idx + 1}/{RUN_STAGES.length} 关「{RUN_STAGES[idx].name}」 · {affix.emoji} 环境：{affix.name}（{affix.desc}） · 插件：{runModsSummary(run.mods)}
+                    </div>
+                  );
+                })()}
 
                 <div className="table">
                   {snapshot.players.map(player => (

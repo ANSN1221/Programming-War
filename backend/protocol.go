@@ -104,7 +104,9 @@ type GamePlayerView struct {
 	Flash     string           `json:"flash"`
 	Ready     bool             `json:"ready"`
 	Shield    bool             `json:"shield"`             // ⛔ 断点护盾生效中
+	Mirror    bool             `json:"mirror"`             // 🪞 反弹生效中
 	Loop      bool             `json:"loop"`               // 🔂 身上有死循环待判定
+	SkipOnce  bool             `json:"skipOnce"`           // ⏭️ 跳过卡：下回合跳过摸牌
 	Role      string           `json:"role"`               // 程序语言角色 key（被动技能）
 	Identity  string           `json:"identity,omitempty"` // 身份局身份：仅本人可见，结束时全员公开
 }

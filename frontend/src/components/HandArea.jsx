@@ -24,7 +24,7 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
         {snapshot.myHand.map((cardKey, index) => {
           const type = CARD_TYPES[cardKey];
           const selected = snapshot.selectedCardIndex === index;
-          const cost = cardCost(cardKey, me?.role, me?.discount2);
+          const cost = cardCost(cardKey, me?.role, me?.discount2, me?.discount1);
           const affordable = cost <= left;
           const classes = ['card'];
           if (selected) classes.push('selected');

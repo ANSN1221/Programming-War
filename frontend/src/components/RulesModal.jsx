@@ -57,7 +57,7 @@ export default function RulesModal({ onClose, firstTime = false }) {
         </section>
 
         <section className="rules-section">
-          <div className="rules-h">🃏 九种牌，大白话版（附：费用、什么时候用）</div>
+          <div className="rules-h">🃏 {Object.keys(CARD_TYPES).length} 种牌，大白话版（附：费用、什么时候用）</div>
           <div className="rules-cards">
             {Object.values(CARD_TYPES).map(type => (
               <div key={type.key} className="rules-card" style={{ background: type.bg }}>
@@ -112,8 +112,14 @@ export default function RulesModal({ onClose, firstTime = false }) {
           <div className="rules-h">🛠 单机刷机模式（肉鸽 5 关）</div>
           <p className="rules-text">
             从主菜单点「🛠 刷机模式」进入：连续打 5 关，机器人一关比一关强，最后一关是 4 人身份暗牌局。
-            每过一关可以从 3 个插件里选 1 个装到自己身上（⚡ 周期 +1、每回合多摸 1 张、手牌上限 +2、2 费牌变 1 费），
-            本轮一直生效；输了就整轮重来，通关 5 关就是刷机成功。
+            每过一关可以从 3 个插件里选 1 个装到自己身上（⚡ 周期 +1、精简指令集：2 费牌变 1 费、内联展开：1 费牌 0 费、
+            多摸牌、扩容手牌、熔断护盾、超频散热、内存溢出、裸奔编译……），本轮一直生效；输了就整轮重来，通关 5 关就是刷机成功。
+          </p>
+          <p className="rules-text">
+            没有哪一条是固定最优解：有的插件让周期变多但手牌变少，有的让你每回合多摸牌却存不住牌，有的让你残血翻盘——
+            每过一关三选一都是随机的，选什么决定了你这一轮走「爆发 / 大牌 / 铺场 / 手牌 / 防守 / 风险」哪条流派。
+            另外第 2~5 关每一关还会随机带一个「环境词缀」（供电不足、全员超频、内存扩容、内存泄漏、内存脆弱），
+            对所有人包括机器人都生效，每一轮的关卡组合都不一样，上一轮的套路下一轮未必好使。
           </p>
         </section>
 

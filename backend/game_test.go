@@ -634,3 +634,136 @@ func TestIdentityModeFourPlayerRoom(t *testing.T) {
 		}
 	}
 }
+
+func TestUnoStyleCards(t *testing.T) {
+	newPlayers := func() []*gamePlayer {
+		players := make([]*gamePlayer, 2)
+		for i := range players {
+			players[i] = &gamePlayer{
+				Client: &Client{name: string(rune('A' + i))},
+				SeatID: i,
+				Bits:   []int{1, 1, 1, 1},
+				Alive:  true,
+			}
+		}
+		return players
+	}
+
+	// 反转卡：按位取反，1 分血变 14 分，满血变 0 出局
+	players := newPlayers()
+	players[0].Bits = bitsFromValue(1)
+	out := applyCard(players, 0, cardReverse, "")
+	if bitValue(players[0].Bits) != 14 || !players[0].Alive || out.Flash == nil || out.Flash.Type != "heal" {
+		t.Fatalf("unexpected reverse result: bits=%v out=%+v", players[0].Bits, out)
+	}
+	players = newPlayers()
+	applyCard(players, 0, cardReverse, "")
+	if players[0].Alive || bitValue(players[0].Bits) != 0 {
+		t.Fatalf("full-hp reverse should kill the caster, alive=%v bits=%v", players[0].Alive, players[0].Bits)
+	}
+
+	// 跳过卡：贴在下一家身上，重复贴无效
+	players = newPlayers()
+	out = applyCard(players, 0, cardSkip, "")
+	if out.TargetID == nil || *out.TargetID != 1 || !players[1].SkipOnce {
+		t.Fatalf("expected skip marker on next player, out=%+v", out)
+	}
+	out = applyCard(players, 0, cardSkip, "")
+	if !strings.Contains(out.Effect, "重复") {
+		t.Fatalf("expected duplicate notice, got %s", out.Effect)
+	}
+	// 快照里能看到 skipOnce，目标预览指向下一家
+	if got := previewTargetID(players, 0, cardSkip, ""); got == nil || *got != 1 {
+		t.Fatalf("expected skip preview target 1, got %v", got)
+	}
+	g := &Game{Players: []*gamePlayer{{SeatID: 0, Bits: bitsFromValue(15), Alive: true}, {SeatID: 1, Bits: bitsFromValue(15), Alive: true, SkipOnce: true}}}
+	view := g.stateFor(0)
+	if !view.Players[1].SkipOnce {
+		t.Fatal("expected snapshot to expose skipOnce")
+	}
+
+	// 反弹卡：攻击被弹回给攻击者，被攻击者不掉血；反弹只触发一次
+	players = newPlayers()
+	players[1].Bits = bitsFromValue(3)
+	applyCard(players, 1, cardMirror, "")
+	if !players[1].Mirror {
+		t.Fatal("expected mirror flag after mirror card")
+	}
+	applyCard(players, 0, cardAttack, "")
+	if bitValue(players[1].Bits) != 3 {
+		t.Fatalf("mirrored attack should not hurt target, got %d", bitValue(players[1].Bits))
+	}
+	if bitValue(players[0].Bits) != 14 || players[1].Mirror {
+		t.Fatalf("expected attack bounced to caster (14 hp, mirror consumed), got %d / mirror=%v", bitValue(players[0].Bits), players[1].Mirror)
+	}
+	applyCard(players, 0, cardAttack, "")
+	if bitValue(players[1].Bits) == 3 {
+		t.Fatal("mirror should only bounce once")
+	}
+
+	// 右移被反弹：右移落回攻击者自己头上
+	players = newPlayers()
+	players[1].Mirror = true
+	applyCard(players, 0, cardShr, "")
+	if bitValue(players[0].Bits) != 7 || bitValue(players[1].Bits) != 15 {
+		t.Fatalf("expected shr to bounce back (7 / 15), got %d / %d", bitValue(players[0].Bits), bitValue(players[1].Bits))
+	}
+
+	// 攻击者自己有盾：反弹被盾挡掉
+	players = newPlayers()
+	players[0].Shield = true
+	players[1].Mirror = true
+	applyCard(players, 0, cardAttack, "")
+	if bitValue(players[0].Bits) != 15 || players[0].Shield || bitValue(players[1].Bits) != 15 {
+		t.Fatalf("expected shield to block reflected damage, got %d shield=%v target=%d", bitValue(players[0].Bits), players[0].Shield, bitValue(players[1].Bits))
+	}
+}
+
+func TestSkipCardSkipsDrawNextRound(t *testing.T) {
+	mk := func(seat int, skip bool) *gamePlayer {
+		return &gamePlayer{SeatID: seat, Bits: bitsFromValue(15), Alive: true, SkipOnce: skip}
+	}
+	h := &Hub{}
+	room := &Room{}
+	g := &Game{Players: []*gamePlayer{mk(0, true), mk(1, false)}}
+	h.startRoundLocked(room, g)
+	if len(g.Players[0].Hand) != 0 {
+		t.Fatalf("skipped player should draw no cards, got %d", len(g.Players[0].Hand))
+	}
+	if len(g.Players[1].Hand) != gameDrawPerRound {
+		t.Fatalf("other player should still draw %d cards, got %d", gameDrawPerRound, len(g.Players[1].Hand))
+	}
+	if g.Players[0].SkipOnce {
+		t.Fatal("skip marker should be consumed after judgement")
+	}
+	if !strings.Contains(g.RoundNotice, "跳过") {
+		t.Fatalf("expected round notice, got %q", g.RoundNotice)
+	}
+}
+
+func TestCardWeightsCoverAllCards(t *testing.T) {
+	total := 0
+	for _, key := range cardKeys {
+		w, ok := cardWeights[key]
+		if !ok || w <= 0 {
+			t.Fatalf("card %q missing positive weight", key)
+		}
+		if _, ok := cardCosts[key]; !ok {
+			t.Fatalf("card %q missing cost", key)
+		}
+		total += w
+	}
+	if len(cardKeys) != 12 || total == 0 {
+		t.Fatalf("expected 12 cards, got %d (total weight %d)", len(cardKeys), total)
+	}
+	// 抽 2000 次，所有牌都应该出现（权重大于 0）
+	seen := map[string]int{}
+	for i := 0; i < 2000; i++ {
+		seen[randomCard()]++
+	}
+	for _, key := range cardKeys {
+		if seen[key] == 0 {
+			t.Fatalf("card %q never drawn in 2000 samples", key)
+		}
+	}
+}
