@@ -731,7 +731,7 @@ export default function App() {
               <>
                 <Hud mode="matching" roomSize={roomSize} readyCount={matchingReadyCount} total={seats.length} />
 
-                <div className="table">
+                <div className="table table--matching">
                   {matchingSeats.map(seat => (
                     <Seat key={seat.id} seat={seat} />
                   ))}
@@ -841,7 +841,7 @@ export default function App() {
                   );
                 })()}
 
-                <div className="table">
+                <div className={`table table--seats-${snapshot.roomSize}`}>
                   {snapshot.players.map(player => (
                     <GameSeat
                       key={player.seatId}
