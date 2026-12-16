@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyCard, bitsToString, buildPrevCardMap, buildResolveQueue, cardCost, cyclesLeft, cyclesUsed, decideAiCount, effectivePrevCard, previewCardEffect } from './logic.js';
+import { applyCard, bitsToString, buildPrevCardMap, buildResolveQueue, cardCost, cyclesLeft, cyclesMax, cyclesUsed, decideAiCount, drawCount, effectivePrevCard, handCap, previewCardEffect } from './logic.js';
 
 function mkPlayer(seatId, bits = [1, 1, 1, 1], extra = {}) {
   return {
@@ -289,3 +289,43 @@ describe('P1 新牌与时钟周期', () => {
 function bitValueOf(bits) {
   return bits.reduce((sum, bit, index) => sum + (bit ? 1 << index : 0), 0);
 }
+
+describe('P2 程序语言角色被动', () => {
+  it('汇编 4 个周期；SQL 重设/倒置 0 费；Python 摸 4 张；Haskell 手牌上限 10', () => {
+    expect(cyclesMax('asm')).toBe(4);
+    expect(cyclesMax('python')).toBe(3);
+    expect(cardCost('reset', 'sql')).toBe(0);
+    expect(cardCost('flip', 'sql')).toBe(0);
+    expect(cardCost('attack', 'sql')).toBe(1);
+    expect(cardCost('shr', 'sql')).toBe(2);
+    expect(drawCount('python')).toBe(4);
+    expect(drawCount('c')).toBe(3);
+    expect(handCap('haskell')).toBe(10);
+    expect(handCap('c')).toBe(8);
+    const sql = mkPlayer(0, [1, 1, 1, 1], { role: 'sql', playArea: [{ card: 'reset', uid: 1 }, { card: 'flip', uid: 2 }] });
+    expect(cyclesUsed(sql)).toBe(0);
+    expect(cyclesLeft(sql)).toBe(3);
+  });
+
+  it('C 语言：攻击改为灭最高位（15→7 掉 8 分），预览同步', () => {
+    const me = mkPlayer(0, [1, 1, 1, 1], { role: 'c' });
+    const foe = mkPlayer(1, [1, 1, 1, 1]);
+    const info = applyCard([me, foe], 0, 'attack');
+    expect(bitValueOf(info.players[1].bits)).toBe(7);
+    const pv = previewCardEffect([me, foe], 0, 'attack');
+    expect(pv.text).toContain('8 分');
+    // 非 C 角色仍是灭最低位：15→14
+    const normal = applyCard([mkPlayer(0), foe], 0, 'attack');
+    expect(bitValueOf(normal.players[1].bits)).toBe(14);
+  });
+
+  it('JavaScript：倒置卡有灭着的小灯必定点亮，1 血也不会翻出局', () => {
+    const js = mkPlayer(0, [1, 0, 0, 0], { role: 'javascript' }); // 1 血
+    const info = applyCard([js, mkPlayer(1)], 0, 'flip', () => 0.99);
+    expect(bitValueOf(info.players[0].bits)).toBe(3); // 1 → 3（点亮 2 分灯）
+    const pv = previewCardEffect([mkPlayer(0, [1, 0, 0, 0], { role: 'javascript' }), mkPlayer(1)], 0, 'flip');
+    expect(pv.kind).toBe('heal');
+    expect(pv.text).toContain('JavaScript');
+    expect(pv.lethal).toBeUndefined();
+  });
+});

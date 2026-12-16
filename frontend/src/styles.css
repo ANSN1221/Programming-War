@@ -2736,3 +2736,31 @@ button {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 .log-row--attack { background: rgba(239, 68, 68, 0.12); color: #fecaca; }
+
+/* ===== 程序语言角色（P2） ===== */
+.role-tag {
+  display: inline-block;
+  margin: 2px auto 0;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(129, 140, 248, 0.2);
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  color: #e0e7ff;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  cursor: help;
+}
+.hl-role { color: #c7d2fe; }
+.role-select {
+  margin-left: 4px;
+  max-width: 230px;
+  background: rgba(15, 23, 42, 0.75);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 8px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.rules-roles { display: grid; gap: 6px; margin-top: 8px; }
+.rules-role { font-size: 13px; line-height: 1.6; color: #e2e8f0; }

@@ -16,7 +16,7 @@ import { createLocalDriver } from './drivers/localDriver.js';
 import { createRemoteDriver } from './drivers/remoteDriver.js';
 import { createFxEngine } from './fx/fxEngine.js';
 import { SFX } from './fx/sound.js';
-import { CARD_TYPES, SPEED_OPTIONS, THINK_TIME, THINK_TIME_OPTIONS, isAttackCard } from './game/constants.js';
+import { CARD_TYPES, ROLE_KEYS, ROLES, SPEED_OPTIONS, THINK_TIME, THINK_TIME_OPTIONS, isAttackCard, normalizeRole } from './game/constants.js';
 import { previewCardEffect } from './game/logic.js';
 import { AI_LEVELS, AI_LEVEL_LABELS, loadAiLevel, saveAiLevel } from './game/ai.js';
 import { loadStats, recordResult, saveStats } from './game/stats.js';
@@ -81,6 +81,16 @@ function loadSpeed() {
   }
 }
 
+/* 单机可选程序语言：'random' 或某个角色 key，存 localStorage['bw_role'] */
+function loadRole() {
+  try {
+    const saved = localStorage.getItem('bw_role');
+    return saved === 'random' || normalizeRole(saved) ? saved : 'random';
+  } catch {
+    return 'random';
+  }
+}
+
 /* 音效开关，存 localStorage['bw_muted'] */
 function loadMuted() {
   try {
@@ -123,6 +133,7 @@ export default function App() {
   const resultRecordedRef = useRef(false);
   // 单机思考时间（秒）与结算倍速、音效开关
   const [thinkTime, setThinkTime] = useState(loadThinkTime);
+  const [role, setRole] = useState(loadRole);
   const [speed, setSpeed] = useState(loadSpeed);
   const [muted, setMuted] = useState(loadMuted);
   // 本局战报（每一张牌的结算结果 + 最终结果），点「📜 战报」可回看
@@ -370,6 +381,7 @@ export default function App() {
       chat: ownChat,
       aiLevel,
       speed,
+      role,
     });
     localDriver.start();
     fxSeenRef.current = createFxSeen();
@@ -412,6 +424,17 @@ export default function App() {
     setThinkTime(sec);
     try {
       localStorage.setItem('bw_think_time', String(sec));
+    } catch {
+      /* 隐私模式下忽略 */
+    }
+  }
+
+  function handlePickRole(nextRole) {
+    SFX.click();
+    const value = nextRole === 'random' || normalizeRole(nextRole) ? nextRole : 'random';
+    setRole(value);
+    try {
+      localStorage.setItem('bw_role', value);
     } catch {
       /* 隐私模式下忽略 */
     }
@@ -680,6 +703,23 @@ export default function App() {
                         {AI_LEVEL_LABELS[level]}
                       </button>
                     ))}
+                  </span>
+                  <span className="ai-level" role="group" aria-label="单机程序语言">
+                    💻 语言
+                    <select
+                      className="role-select"
+                      value={role}
+                      aria-label="单机程序语言（每局一个被动技能）"
+                      title="仅单机模式生效；联网对局由服务端随机分配。悬停选项可看被动说明"
+                      onChange={event => handlePickRole(event.target.value)}
+                    >
+                      <option value="random">🎲 随机</option>
+                      {ROLE_KEYS.map(key => (
+                        <option key={key} value={key}>
+                          {ROLES[key].emoji} {ROLES[key].short} —— {ROLES[key].desc}
+                        </option>
+                      ))}
+                    </select>
                   </span>
                   <button type="button" className="btn primary" onClick={handleFillBots}>
                     🤖 进入单机模式

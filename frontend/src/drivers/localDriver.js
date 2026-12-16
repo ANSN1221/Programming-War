@@ -2,11 +2,11 @@ import {
   CARD_KEYS,
   CHAT_MAX_LENGTH,
   CHAT_MAX_MESSAGES,
-  DRAW_PER_ROUND,
   INITIAL_BITS,
-  MAX_HAND,
   MAX_PLAY,
+  ROLE_KEYS,
   THINK_TIME,
+  normalizeRole,
 } from '../game/constants.js';
 import {
   applyCard,
@@ -14,6 +14,8 @@ import {
   buildResolveQueue,
   cardCost,
   cyclesLeft,
+  drawCount,
+  handCap,
   previewTargetId,
 } from '../game/logic.js';
 import { chooseAiPlays, normalizeAiLevel } from '../game/ai.js';
@@ -38,7 +40,7 @@ const AI_JITTER_MS = 500;
  *   selectCard(index) / insertCard() / recallCard(uid) / resolveNow()
  *   sendChat(text)：联网驱动把消息发给服务端并广播，其他玩家从快照 chat 里收到；单机驱动只追加到本地
  */
-export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal', speed = 1 }) {
+export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal', speed = 1, role = 'random' }) {
   const level = normalizeAiLevel(aiLevel);
   /* 结算播放倍速（1× / 2× / 3×）：只影响逐张结算的动画等待，不影响规划阶段倒计时 */
   let resolveSpeed = [1, 2, 3].includes(Number(speed)) ? Number(speed) : 1;
@@ -109,6 +111,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         name: p.name,
         avatar: p.avatar,
         kind: p.kind,
+        role: p.role,
         alive: p.alive,
         bits: [...p.bits],
         handCount: p.hand.length,
@@ -198,13 +201,17 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     return CARD_KEYS[Math.floor(rng() * CARD_KEYS.length)];
   }
 
+  function randomRole() {
+    return ROLE_KEYS[Math.floor(rng() * ROLE_KEYS.length)];
+  }
+
   /* 把机器人本回合选好的下一张牌（cardKey）插进出牌区：简单难度插在随机位置，普通/困难按选择顺序追加 */
   function aiInsertCard(player, cardKey) {
     if (player.hand.length === 0 || player.playArea.length >= MAX_PLAY) return false;
-    if (cardCost(cardKey) > cyclesLeft(player)) return false;
+    if (cardCost(cardKey, player.role) > cyclesLeft(player)) return false;
     let handIndex = player.hand.indexOf(cardKey);
-    if (handIndex < 0 || cardCost(player.hand[handIndex]) > cyclesLeft(player)) {
-      const affordable = player.hand.map((card, idx) => (cardCost(card) <= cyclesLeft(player) ? idx : -1)).filter(idx => idx >= 0);
+    if (handIndex < 0 || cardCost(player.hand[handIndex], player.role) > cyclesLeft(player)) {
+      const affordable = player.hand.map((card, idx) => (cardCost(card, player.role) <= cyclesLeft(player) ? idx : -1)).filter(idx => idx >= 0);
       if (affordable.length === 0) return false;
       handIndex = affordable[Math.floor(rng() * affordable.length)];
     }
@@ -269,7 +276,8 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         p.skipDraw = false;
         continue;
       }
-      for (let k = 0; k < DRAW_PER_ROUND && p.hand.length < MAX_HAND; k++) p.hand.push(randomCard());
+      const cap = handCap(p.role);
+      for (let k = 0; k < drawCount(p.role) && p.hand.length < cap; k++) p.hand.push(randomCard());
     }
     publish();
 
@@ -409,7 +417,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     const me = players[mySeatId];
     if (!me || !me.alive || me.playArea.length >= MAX_PLAY) return;
     if (!Number.isInteger(index) || index < 0 || index >= me.hand.length) return;
-    if (cardCost(me.hand[index]) > cyclesLeft(me)) return;
+    if (cardCost(me.hand[index], me.role) > cyclesLeft(me)) return;
     selectedCardIndex = selectedCardIndex === index ? null : index;
     publish();
   }
@@ -424,7 +432,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       return;
     }
     const chosen = me.hand[selectedCardIndex];
-    if (cardCost(chosen) > cyclesLeft(me)) {
+    if (cardCost(chosen, me.role) > cyclesLeft(me)) {
       selectedCardIndex = null;
       publish();
       return;
@@ -483,6 +491,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     }
 
     const next = new Array(roomSize);
+    const chosenRole = normalizeRole(role);
     occupants.forEach((occupant, index) => {
       const seatId = seatIds[index];
       const isHuman = occupant.kind === 'human';
@@ -493,6 +502,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         avatar: occupant.avatar,
         kind: isHuman ? 'human' : 'bot',
         isHuman,
+        role: isHuman && chosenRole ? chosenRole : randomRole(),
         bits: [...INITIAL_BITS],
         hand: [],
         playArea: [],

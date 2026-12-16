@@ -1,11 +1,13 @@
-import { CARD_TYPES, CLOCK_CYCLES, MAX_PLAY } from '../game/constants.js';
-import { cardCost, cyclesLeft } from '../game/logic.js';
+import { CARD_TYPES, CLOCK_CYCLES, MAX_PLAY, ROLES } from '../game/constants.js';
+import { cardCost, cyclesLeft, cyclesMax } from '../game/logic.js';
 import { Icon } from '../theme/Icon.jsx';
 
 export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) {
   const me = snapshot.players.find(player => player.seatId === snapshot.mySeatId);
   const areaFull = me ? me.playArea.length >= MAX_PLAY : false;
   const left = me ? cyclesLeft(me) : 0;
+  const maxCycles = me ? cyclesMax(me.role) : CLOCK_CYCLES;
+  const roleInfo = me ? ROLES[me.role] : null;
   const canSelect = Boolean(me && me.alive && snapshot.phase === 'plan' && !areaFull && left > 0);
 
   let body;
@@ -21,7 +23,7 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
         {snapshot.myHand.map((cardKey, index) => {
           const type = CARD_TYPES[cardKey];
           const selected = snapshot.selectedCardIndex === index;
-          const cost = cardCost(cardKey);
+          const cost = cardCost(cardKey, me?.role);
           const affordable = cost <= left;
           const classes = ['card'];
           if (selected) classes.push('selected');
@@ -58,9 +60,12 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
         🎴 你的手牌
         <span className="hl-sub">
           {' '}—— 先点一张牌，再点自己出牌区的「＋」插进去（一回合最多 <b>{MAX_PLAY}</b> 张，总共只有{' '}
-          <b>⚡{CLOCK_CYCLES}</b> 个时钟周期，卡面左上角 ⚡ 是费用）；插错了点那张牌就<b>收回</b>
+          <b>⚡{maxCycles}</b> 个时钟周期，卡面左上角 ⚡ 是费用）；插错了点那张牌就<b>收回</b>
           {me && me.alive && snapshot.phase === 'plan' && (
-            <span className={`hl-cycles${left <= 0 ? ' spent' : ''}`}> · 本回合剩余 ⚡{left}/{CLOCK_CYCLES}</span>
+            <span className={`hl-cycles${left <= 0 ? ' spent' : ''}`}> · 本回合剩余 ⚡{left}/{maxCycles}</span>
+          )}
+          {roleInfo && (
+            <span className="hl-role" title={roleInfo.tip}> · 💻 你：{roleInfo.emoji} {roleInfo.name} —— {roleInfo.desc}</span>
           )}
         </span>
       </div>

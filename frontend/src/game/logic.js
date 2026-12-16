@@ -1,4 +1,4 @@
-import { CARD_TYPES, CLOCK_CYCLES, MAX_PLAY, isAttackCard } from './constants.js';
+import { CARD_TYPES, CLOCK_CYCLES, DRAW_PER_ROUND, MAX_HAND, MAX_PLAY, isAttackCard } from './constants.js';
 
 /*
  * 纯规则工具：不依赖 React / DOM，输入输出都是普通数据。
@@ -37,20 +37,32 @@ export function prevAliveSeat(players, seatId) {
 
 /* ===== 时钟周期（每回合 3 个，按卡费扣） ===== */
 
-export function cyclesMax() {
-  return CLOCK_CYCLES;
+/* 角色被动：汇编 ASM 每回合 4 个周期，其余 3 个 */
+export function cyclesMax(role) {
+  return role === 'asm' ? CLOCK_CYCLES + 1 : CLOCK_CYCLES;
 }
 
-export function cardCost(cardKey) {
+/* 角色被动：SQL 的重设卡、倒置卡 0 费 */
+export function cardCost(cardKey, role) {
+  if (role === 'sql' && (cardKey === 'reset' || cardKey === 'flip')) return 0;
   return CARD_TYPES[cardKey]?.cost ?? 1;
 }
 
 export function cyclesUsed(player) {
-  return (player?.playArea || []).reduce((sum, item) => sum + cardCost(item.card), 0);
+  return (player?.playArea || []).reduce((sum, item) => sum + cardCost(item.card, player.role), 0);
 }
 
 export function cyclesLeft(player) {
-  return Math.max(0, cyclesMax() - cyclesUsed(player));
+  return Math.max(0, cyclesMax(player?.role) - cyclesUsed(player));
+}
+
+/* 角色被动：Python 每回合摸 4 张；Haskell 手牌上限 10 张 */
+export function drawCount(role) {
+  return DRAW_PER_ROUND + (role === 'python' ? 1 : 0);
+}
+
+export function handCap(role) {
+  return MAX_HAND + (role === 'haskell' ? 2 : 0);
 }
 
 /* 复制卡：找自己出牌区里上一张「非复制」的牌（连续多张复制都指向同一张源头牌），没有则返回 null */
@@ -162,7 +174,15 @@ export function applyCard(players, ownerId, cardKey, rng = Math.random, prevCard
   } else if (cardKey === 'flip') {
     const before = bitsToString(actor.bits);
     // 只翻低两位（1 分灯和 2 分灯）：期望值中性，避免翻到高位一次掉 8 的负期望
-    const i = Math.floor(rng() * 2);
+    // JavaScript 被动：最右两盏有灭着的就必定点亮它（不会随机掉分/出局）
+    let i;
+    if (actor.role === 'javascript') {
+      if (actor.bits[0] === 0) i = 0;
+      else if (actor.bits[1] === 0) i = 1;
+      else i = Math.floor(rng() * 2);
+    } else {
+      i = Math.floor(rng() * 2);
+    }
     actor.bits[i] = actor.bits[i] ? 0 : 1;
     effect = `${actor.name} 翻转低位：${before} → ${bitsToString(actor.bits)}`;
     flash = { seatId: ownerId, type: actor.bits[i] ? 'heal' : 'hurt' };
@@ -239,7 +259,8 @@ export function applyCard(players, ownerId, cardKey, rng = Math.random, prevCard
         effect = `${actor.name} ${arrow} ${target.name}：被 ⛔ 断点拦截，伤害无效（${before}）`;
         flash = { seatId: tid, type: 'heal' };
       } else {
-        const i = target.bits.indexOf(1);
+        // C 语言被动：攻击 / 逆袭改为清掉目标最高位（最左边亮着的灯），单次伤害最大
+        const i = actor.role === 'c' ? target.bits.lastIndexOf(1) : target.bits.indexOf(1);
         if (i >= 0) {
           target.bits[i] = 0;
           effect = `${actor.name} ${arrow} ${target.name}：${before} → ${bitsToString(target.bits)}`;
@@ -297,6 +318,17 @@ export function previewCardEffect(players, ownerId, cardKey) {
   if (cardKey === 'flip') {
     const low0 = bits[0];
     const low1 = bits[1];
+    // JavaScript 被动：有灭着的小灯就必定点亮它
+    if (actor.role === 'javascript' && (low0 === 0 || low1 === 0)) {
+      const idx = low0 === 0 ? 0 : 1;
+      const next = [...bits];
+      next[idx] = 1;
+      return {
+        targetId: ownerId,
+        kind: 'heal',
+        text: `JavaScript 隐式转换：必定点亮 ${1 << idx} 分灯，+${1 << idx} 分（${bitsToString(bits)} → ${bitsToString(next)}）`,
+      };
+    }
     // 1 血或 2 血（只剩最低位的一盏灯亮着）：翻到那一盏就直接归零出局，必须明确警告
     if (bits[2] === 0 && bits[3] === 0 && low0 + low1 === 1) {
       return {
@@ -384,7 +416,7 @@ export function previewCardEffect(players, ownerId, cardKey) {
     if (target.shield) {
       return { targetId: tid, kind: 'risk', text: `${target.name} 有 ⛔ 断点护盾，这次伤害会被挡掉` };
     }
-    const i = target.bits.indexOf(1);
+    const i = actor.role === 'c' ? target.bits.lastIndexOf(1) : target.bits.indexOf(1);
     if (i < 0) return { targetId: tid, kind: 'risk', text: `${target.name} 没有亮着的灯` };
     const next = [...target.bits];
     next[i] = 0;

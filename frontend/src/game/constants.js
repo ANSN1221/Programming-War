@@ -118,3 +118,67 @@ export const CARD_KEYS = Object.keys(CARD_TYPES);
 export function isAttackCard(cardKey) {
   return cardKey === 'attack' || cardKey === 'prevAttack';
 }
+/*
+ * 程序语言角色（每人一个被动，开局随机；单机模式可在匹配界面指定想玩的）
+ * 规则实现分别在 logic.js：cyclesMax / cardCost / handCap / drawCount / applyCard / previewCardEffect
+ */
+export const ROLES = {
+  asm: {
+    key: 'asm',
+    name: '汇编 ASM',
+    short: '汇编',
+    emoji: '⚙️',
+    desc: '每回合 4 个时钟周期（其他人只有 3 个）',
+    tip: '多一个周期，就是能多插一张 1 费牌',
+  },
+  c: {
+    key: 'c',
+    name: 'C 语言',
+    short: 'C',
+    emoji: '🔧',
+    desc: '攻击 / 逆袭改为灭掉目标最左边亮着的灯（伤害最大）',
+    tip: '15 血一刀掉 8 分（1111→0111），8 血直接秒杀；缺点是会把对手变成奇数血',
+  },
+  python: {
+    key: 'python',
+    name: 'Python',
+    short: 'Python',
+    emoji: '🐍',
+    desc: '每回合多摸 1 张牌（摸 4 张）',
+    tip: '手牌更多，选择更多',
+  },
+  javascript: {
+    key: 'javascript',
+    name: 'JavaScript',
+    short: 'JS',
+    emoji: '🟨',
+    desc: '倒置卡优先点亮最右边灭着的那盏灯，不会随机掉分',
+    tip: '血量为 1 或 2 时也不会把自己翻出局，反而必定回血',
+  },
+  sql: {
+    key: 'sql',
+    name: 'SQL',
+    short: 'SQL',
+    emoji: '🗄️',
+    desc: '重设卡、倒置卡不耗时钟周期（0 费）',
+    tip: '每回合 3 个周期全留给攻击 / 右移 / 交换这些大牌',
+  },
+  haskell: {
+    key: 'haskell',
+    name: 'Haskell',
+    short: 'Haskell',
+    emoji: 'λ',
+    desc: '手牌上限 +2（最多存 10 张）',
+    tip: '惰性求值：攒牌更从容，配合蓄牌打法很舒服',
+  },
+};
+
+export const ROLE_KEYS = Object.keys(ROLES);
+
+export function normalizeRole(role) {
+  return Object.prototype.hasOwnProperty.call(ROLES, role) ? role : null;
+}
+
+export function randomRole(rng = Math.random) {
+  return ROLE_KEYS[Math.floor(rng() * ROLE_KEYS.length)];
+}

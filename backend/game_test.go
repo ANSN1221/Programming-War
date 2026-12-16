@@ -58,8 +58,11 @@ func TestFullRoomDealsCardsPrivately(t *testing.T) {
 	if aState.TimeLimit != gameThinkSeconds || aState.TimeLeft <= 0 || aState.TimeLeft > gameThinkSeconds {
 		t.Fatalf("unexpected countdown: limit=%d left=%d", aState.TimeLimit, aState.TimeLeft)
 	}
-	if len(aState.MyHand) != gameDrawPerRound || len(bState.MyHand) != gameDrawPerRound {
-		t.Fatalf("expected %d cards each, got %d and %d", gameDrawPerRound, len(aState.MyHand), len(bState.MyHand))
+	// 默认摸 3 张；随机到 Python 的角色每回合多摸 1 张（4 张）
+	for tag, n := range map[string]int{"alice": len(aState.MyHand), "bob": len(bState.MyHand)} {
+		if n != gameDrawPerRound && n != gameDrawPerRound+1 {
+			t.Fatalf("%s expected %d or %d cards, got %d", tag, gameDrawPerRound, gameDrawPerRound+1, n)
+		}
 	}
 	valid := map[string]bool{}
 	for _, key := range cardKeys {
@@ -71,7 +74,7 @@ func TestFullRoomDealsCardsPrivately(t *testing.T) {
 		}
 	}
 	for _, p := range aState.Players {
-		if !p.Alive || p.HandCount != gameDrawPerRound || len(p.PlayArea) != 0 || p.Ready {
+		if !p.Alive || (p.HandCount != gameDrawPerRound && p.HandCount != gameDrawPerRound+1) || len(p.PlayArea) != 0 || p.Ready {
 			t.Fatalf("unexpected initial player state: %+v", p)
 		}
 		if len(p.Bits) != initialBitCount {
@@ -99,13 +102,14 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 	// 阿甲插入第 0 张手牌：自己手牌少一张，对手只看到手牌数变化与出牌区
 	sendTestMsg(t, alice, Inbound{Type: InInsertCard, HandIndex: 0})
 	aInserted := readGameStateUntil(t, alice, func(s *GameStateView) bool {
-		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && len(s.MyHand) == gameDrawPerRound-1
+		n := len(s.MyHand)
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && (n == gameDrawPerRound-1 || n == gameDrawPerRound)
 	})
 	uid := aInserted.Players[aliceSeat].PlayArea[0].UID
 	bSeen := readGameStateUntil(t, bob, func(s *GameStateView) bool {
 		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && s.Players[aliceSeat].HandCount == gameDrawPerRound-1
 	})
-	if len(bSeen.MyHand) != gameDrawPerRound || bSeen.MySeatID != bobSeat {
+	if (len(bSeen.MyHand) != gameDrawPerRound && len(bSeen.MyHand) != gameDrawPerRound+1) || bSeen.MySeatID != bobSeat {
 		t.Fatalf("bob should still hold his own cards, got %+v", bSeen.MyHand)
 	}
 
@@ -118,10 +122,12 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 	// 收回出牌区里的牌，手牌恢复原数量
 	sendTestMsg(t, alice, Inbound{Type: InRecallCard, UID: uid})
 	readGameStateUntil(t, alice, func(s *GameStateView) bool {
-		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && len(s.MyHand) == gameDrawPerRound
+		n := len(s.MyHand)
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && (n == gameDrawPerRound || n == gameDrawPerRound+1)
 	})
 	readGameStateUntil(t, bob, func(s *GameStateView) bool {
-		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && s.Players[aliceSeat].HandCount == gameDrawPerRound
+		c := s.Players[aliceSeat].HandCount
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && (c == gameDrawPerRound || c == gameDrawPerRound+1)
 	})
 
 	// 收回不存在的牌返回错误
@@ -166,15 +172,16 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 			if !sawCurrentExec {
 				t.Fatal("expected to see resolve steps before round 2")
 			}
-			// 正常是 2 张剩牌 + 摸 3 张 = 5 张；若被贴了死循环且是奇数血则跳过摸牌只剩 2 张
-			if n := len(s.MyHand); n != gameDrawPerRound+2 && n != 2 {
-				t.Fatalf("expected 5 (or 2 when loop-skipped) cards in round 2, got %d", n)
+			// 正常是 2 张剩牌 + 摸 3 张 = 5 张（Python 摸 4 张 = 6 张）；若被贴了死循环且是奇数血则跳过摸牌只剩 2 张
+			if n := len(s.MyHand); n != gameDrawPerRound+2 && n != gameDrawPerRound+3 && n != 2 {
+				t.Fatalf("expected 5/6 (or 2 when loop-skipped) cards in round 2, got %d", n)
 			}
 			for _, p := range s.Players {
 				if !p.Alive {
 					continue
 				}
-				if (p.HandCount != gameDrawPerRound+2 && p.HandCount != 2) || len(p.PlayArea) != 0 || p.Ready {
+				okCount := p.HandCount == gameDrawPerRound+2 || p.HandCount == gameDrawPerRound+3 || p.HandCount == 2
+				if !okCount || len(p.PlayArea) != 0 || p.Ready {
 					t.Fatalf("unexpected round 2 player state: %+v", p)
 				}
 			}
@@ -183,8 +190,8 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 	}
 
 	bState := readGameStateUntil(t, bob, isPlanRound(2))
-	if n := len(bState.MyHand); n != gameDrawPerRound+2 && n != 2 {
-		t.Fatalf("bob expected 5 (or 2 when loop-skipped) cards in round 2, got %d", n)
+	if n := len(bState.MyHand); n != gameDrawPerRound+2 && n != gameDrawPerRound+3 && n != 2 {
+		t.Fatalf("bob expected 5/6 (or 2 when loop-skipped) cards in round 2, got %d", n)
 	}
 }
 
@@ -374,5 +381,56 @@ func TestInsertRespectsClockCycles(t *testing.T) {
 	p.PlayArea = p.PlayArea[:1]
 	if err := h.insertCard(c, 0); err != nil {
 		t.Fatalf("expected insert to succeed after freeing cycles, got %v", err)
+	}
+}
+
+
+func TestRolePassives(t *testing.T) {
+	// 周期：汇编 4，其余 3；SQL 的重设/倒置 0 费
+	if cyclesMax(roleASM) != 4 || cyclesMax(rolePython) != 3 {
+		t.Fatalf("unexpected cyclesMax: %d/%d", cyclesMax(roleASM), cyclesMax(rolePython))
+	}
+	if cardCost(cardReset, roleSQL) != 0 || cardCost(cardFlip, roleSQL) != 0 || cardCost(cardShr, roleSQL) != 2 {
+		t.Fatal("unexpected sql cost discount")
+	}
+	// 摸牌：Python 摸 4 张；Haskell 手牌上限 10
+	h := &Hub{}
+	room := &Room{}
+	mk := func(seat int, role string) *gamePlayer {
+		return &gamePlayer{SeatID: seat, Bits: []int{1, 1, 1, 1}, Alive: true, Role: role, Hand: []string{}}
+	}
+	g := &Game{Players: []*gamePlayer{mk(0, rolePython), mk(1, roleHaskell), mk(2, roleASM)}}
+	h.startRoundLocked(room, g)
+	if len(g.Players[0].Hand) != gameDrawPerRound+1 {
+		t.Fatalf("python should draw %d, got %d", gameDrawPerRound+1, len(g.Players[0].Hand))
+	}
+	hs := mk(1, roleHaskell)
+	hs.Hand = make([]string, 9) // 已有 9 张：还能摸 1 张到 10 张上限
+	g2 := &Game{Players: []*gamePlayer{hs}}
+	h.startRoundLocked(room, g2)
+	if len(hs.Hand) != 10 {
+		t.Fatalf("haskell hand cap should be 10, got %d", len(hs.Hand))
+	}
+
+	// C 语言：攻击灭最高位（15 → 7，掉 8 分）
+	players := []*gamePlayer{
+		{Client: &Client{name: "C子"}, SeatID: 0, Bits: []int{1, 1, 1, 1}, Alive: true, Role: roleC},
+		{Client: &Client{name: "乙"}, SeatID: 1, Bits: []int{1, 1, 1, 1}, Alive: true, Role: rolePython},
+	}
+	applyCard(players, 0, cardAttack, "")
+	if bitValue(players[1].Bits) != 7 {
+		t.Fatalf("C attack should clear highest bit (15→7), got %d", bitValue(players[1].Bits))
+	}
+
+	// JavaScript：倒置卡有灭着的小灯必定点亮（不会掉血/出局）
+	players = []*gamePlayer{
+		{Client: &Client{name: "JS"}, SeatID: 0, Bits: bitsFromValue(1), Alive: true, Role: roleJavaScript},
+		{Client: &Client{name: "乙"}, SeatID: 1, Bits: []int{1, 1, 1, 1}, Alive: true},
+	}
+	for i := 0; i < 20; i++ {
+		applyCard(players, 0, cardFlip, "")
+		if bitValue(players[0].Bits) == 0 {
+			t.Fatal("JS flip should never kill the owner")
+		}
 	}
 }

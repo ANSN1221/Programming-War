@@ -1,4 +1,4 @@
-import { CARD_TYPES } from '../game/constants.js';
+import { CARD_TYPES, ROLES } from '../game/constants.js';
 
 const LAMPS = [
   { bit: '1', value: 8 },
@@ -32,7 +32,7 @@ export default function RulesModal({ onClose, firstTime = false }) {
 
         <div className="rules-hero">
           <b>一句话玩法：</b>每个人面前有 <b>4 盏灯</b>，亮着的灯就是你的「血」。
-          <b>谁先把别人的灯全弄灭，谁就赢。</b>
+          <b>谁先把别人的灯全弄灭，谁就赢。</b>每回合你有 <b>⚡3 个时钟周期</b>用来插牌，每回合再随机拿到一种程序语言的被动。
         </div>
 
         <section className="rules-section">
@@ -68,6 +68,21 @@ export default function RulesModal({ onClose, firstTime = false }) {
                   <div className="rules-card-plain">💡 {type.tip}</div>
                   <div className="rules-card-code">⚡ {type.cost} 周期 · 卡面代码写法：{type.desc}</div>
                 </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="rules-section">
+          <div className="rules-h">💻 六种程序语言角色（每局一个被动技能）</div>
+          <p className="rules-text">
+            开局每人随机拿到一种程序语言（单机模式可在匹配界面指定想玩的）。名字显示在座位面板名字下方，
+            被动立刻生效，不用记按钮——不知道自己是什么语言时，看一眼手牌区上方的提示行就行。
+          </p>
+          <div className="rules-roles">
+            {Object.values(ROLES).map(role => (
+              <div key={role.key} className="rules-role">
+                <b>{role.emoji} {role.name}</b>：{role.desc}
               </div>
             ))}
           </div>

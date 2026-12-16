@@ -1,4 +1,4 @@
-import { CARD_TYPES, MAX_PLAY } from '../game/constants.js';
+import { CARD_TYPES, MAX_PLAY, ROLES } from '../game/constants.js';
 import { bitScore } from '../game/ai.js';
 import { cyclesMax, cyclesUsed } from '../game/logic.js';
 
@@ -65,7 +65,8 @@ function PlayerPanel({ player, isMe, snapshot, preview }) {
   const displayBits = [...player.bits].reverse();
   const areaFull = player.playArea.length >= MAX_PLAY;
   const usedCycles = cyclesUsed(player);
-  const maxCycles = cyclesMax(player);
+  const maxCycles = cyclesMax(player.role);
+  const roleInfo = ROLES[player.role] || null;
 
   return (
     <div className={classes.join(' ')} data-seat-id={player.seatId}>
@@ -76,6 +77,11 @@ function PlayerPanel({ player, isMe, snapshot, preview }) {
         {!player.alive && ' 💀'}
         {player.hoarder && player.alive && <span className="hoard-tag">💤 蓄牌</span>}
       </div>
+      {roleInfo && (
+        <div className="role-tag" title={`💻 ${roleInfo.name}：${roleInfo.desc}（${roleInfo.tip}）`}>
+          {roleInfo.emoji} {roleInfo.short}
+        </div>
+      )}
       <div className="bits">
         {displayBits.map((bit, index) => (
           <span

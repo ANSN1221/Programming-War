@@ -36,7 +36,23 @@ var cardCosts = map[string]int{
 	cardCopy:       2,
 }
 
-func cardCost(card string) int {
+/* 程序语言角色 key，与前端 constants.js 的 ROLES 一致 */
+const (
+	roleASM        = "asm"
+	roleC          = "c"
+	rolePython     = "python"
+	roleJavaScript = "javascript"
+	roleSQL        = "sql"
+	roleHaskell    = "haskell"
+)
+
+var roleKeys = []string{roleASM, roleC, rolePython, roleJavaScript, roleSQL, roleHaskell}
+
+// cardCost 按角色算费用：SQL 的重设卡、倒置卡 0 费。
+func cardCost(card string, role string) int {
+	if role == roleSQL && (card == cardReset || card == cardFlip) {
+		return 0
+	}
 	if cost, ok := cardCosts[card]; ok {
 		return cost
 	}
@@ -90,8 +106,9 @@ type gamePlayer struct {
 	Ready    bool // 本回合是否已点「立即结算」
 	Left     bool // 对局中离开 / 断开，保留座位用于展示阵亡状态
 	Flash    string
-	Shield   bool // ⛔ 断点护盾：本回合第一次受到伤害时抵消
-	Loop     bool // 🔂 死循环标记：下回合开始按最低位（奇数血）判定是否跳过摸牌
+	Shield   bool   // ⛔ 断点护盾：本回合第一次受到伤害时抵消
+	Loop     bool   // 🔂 死循环标记：下回合开始按最低位（奇数血）判定是否跳过摸牌
+	Role     string // 程序语言角色（被动技能）
 }
 
 // Game 是一个房间的服务端权威对局状态：发牌、出牌、倒计时、逐张结算都在服务端完成，
@@ -131,6 +148,7 @@ func newGame(room *Room) *Game {
 			Bits:   bits,
 			Hand:   []string{},
 			Alive:  true,
+			Role:   roleKeys[rand.Intn(len(roleKeys))],
 		}
 	}
 	return g
@@ -229,7 +247,15 @@ func (h *Hub) startRoundLocked(room *Room, g *Game) {
 		if p == nil || !p.Alive || p.Left || skipDraw[p.SeatID] {
 			continue
 		}
-		for k := 0; k < gameDrawPerRound && len(p.Hand) < gameMaxHand; k++ {
+		drawCount := gameDrawPerRound
+		if p.Role == rolePython {
+			drawCount++ // Python：每回合多摸 1 张
+		}
+		handCap := gameMaxHand
+		if p.Role == roleHaskell {
+			handCap += 2 // Haskell：手牌上限 +2
+		}
+		for k := 0; k < drawCount && len(p.Hand) < handCap; k++ {
 			p.Hand = append(p.Hand, randomCard())
 		}
 	}
@@ -482,7 +508,7 @@ func (h *Hub) insertCard(c *Client, handIndex int) error {
 		return errors.New("手牌序号无效")
 	}
 	card := p.Hand[handIndex]
-	if cyclesLeft(p) < cardCost(card) {
+	if cyclesLeft(p) < cardCost(card, p.Role) {
 		return fmt.Errorf("时钟周期不够（本回合只剩 %d 个）", cyclesLeft(p))
 	}
 	p.Hand = append(p.Hand[:handIndex], p.Hand[handIndex+1:]...)
@@ -575,6 +601,7 @@ func (g *Game) stateFor(seatID int) *GameStateView {
 			Ready:     p.Ready,
 			Shield:    p.Shield,
 			Loop:      p.Loop,
+			Role:      p.Role,
 		})
 		if p.SeatID == seatID {
 			state.MyHand = append(state.MyHand, p.Hand...)
@@ -668,17 +695,25 @@ func buildPrevCardMap(players []*gamePlayer) map[int64]string {
 	return prev
 }
 
-// cyclesUsed / cyclesLeft：本回合已占用的时钟周期与剩余周期
+// cyclesMax：汇编 ASM 每回合 4 个周期，其余 3 个
+func cyclesMax(role string) int {
+	if role == roleASM {
+		return gameClockCycles + 1
+	}
+	return gameClockCycles
+}
+
+// cyclesUsed / cyclesLeft：本回合已占用的时钟周期与剩余周期（按角色折扣算）
 func cyclesUsed(p *gamePlayer) int {
 	used := 0
 	for _, item := range p.PlayArea {
-		used += cardCost(item.Card)
+		used += cardCost(item.Card, p.Role)
 	}
 	return used
 }
 
 func cyclesLeft(p *gamePlayer) int {
-	left := gameClockCycles - cyclesUsed(p)
+	left := cyclesMax(p.Role) - cyclesUsed(p)
 	if left < 0 {
 		return 0
 	}
@@ -783,6 +818,14 @@ func applyCard(players []*gamePlayer, ownerID int, card string, prevCard string)
 		before := bitsToString(owner.Bits)
 		// 只翻低两位（1 分灯和 2 分灯），与前端逻辑及旧版 main 分支保持一致
 		idx := rand.Intn(2)
+		if owner.Role == roleJavaScript {
+			// JavaScript 被动：最右两盏有灭着的就必定点亮它
+			if owner.Bits[0] == 0 {
+				idx = 0
+			} else if owner.Bits[1] == 0 {
+				idx = 1
+			}
+		}
 		if owner.Bits[idx] == 1 {
 			owner.Bits[idx] = 0
 		} else {
@@ -886,6 +929,9 @@ func applyCard(players []*gamePlayer, ownerID int, card string, prevCard string)
 			break
 		}
 		idx := indexOfBit(target.Bits, 1)
+		if owner.Role == roleC {
+			idx = lastIndexOfBit(target.Bits, 1) // C 语言被动：打最左边亮着的灯，单次伤害最大
+		}
 		if idx >= 0 {
 			target.Bits[idx] = 0
 			outcome.Effect = fmt.Sprintf("%s %s %s：%s → %s", owner.name(), arrow, target.name(), before, bitsToString(target.Bits))
@@ -916,6 +962,15 @@ func applyCard(players []*gamePlayer, ownerID int, card string, prevCard string)
 func indexOfBit(bits []int, want int) int {
 	for i, bit := range bits {
 		if bit == want {
+			return i
+		}
+	}
+	return -1
+}
+
+func lastIndexOfBit(bits []int, want int) int {
+	for i := len(bits) - 1; i >= 0; i-- {
+		if bits[i] == want {
 			return i
 		}
 	}

@@ -86,11 +86,11 @@ function scoreCard(sim, myId, cardKey, lastPicked, rng) {
   return evaluateFor(applyCard(sim, myId, cardKey, rng).players, myId);
 }
 
-function bestFollowUp(sim, myId, hand, lastPicked, budgetLeft, rng) {
+function bestFollowUp(sim, myId, hand, lastPicked, budgetLeft, rng, role) {
   let best = evaluateFor(sim, myId);
   for (let i = 0; i < hand.length; i++) {
     const card = hand[i];
-    if (cardCost(card) > budgetLeft) continue;
+    if (cardCost(card, role) > budgetLeft) continue;
     if (card === 'copy' && !lastPicked) continue;
     best = Math.max(best, scoreCard(sim, myId, card, lastPicked, rng));
   }
@@ -119,12 +119,12 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
     const hand = [...player.hand];
     const picked = [];
     for (let k = 0; k < count && hand.length > 0; k++) {
-      const affordable = hand.map((card, idx) => (cardCost(card) <= budgetLeft ? idx : -1)).filter(idx => idx >= 0);
+      const affordable = hand.map((card, idx) => (cardCost(card, player.role) <= budgetLeft ? idx : -1)).filter(idx => idx >= 0);
       if (affordable.length === 0) break;
       const idx = affordable[Math.floor(rng() * affordable.length)];
       const [card] = hand.splice(idx, 1);
       picked.push(card);
-      budgetLeft -= cardCost(card);
+      budgetLeft -= cardCost(card, player.role);
     }
     return picked;
   }
@@ -141,7 +141,7 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
     let bestValue = -Infinity;
     for (let i = 0; i < hand.length; i++) {
       const card = hand[i];
-      const cost = cardCost(card);
+      const cost = cardCost(card, player.role);
       if (cost > budgetLeft) continue;
       if (card === 'copy' && !lastPicked) continue;
       let value = scoreCard(sim, myId, card, lastPicked, rng);
@@ -151,7 +151,7 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
         const afterFirst = applyCard(sim, myId, card, rng, lastPicked).players;
         const rest = hand.filter((_, k) => k !== i);
         const nextLast = card === 'copy' ? lastPicked : card;
-        const second = bestFollowUp(afterFirst, myId, rest, nextLast, budgetLeft - cost, rng);
+        const second = bestFollowUp(afterFirst, myId, rest, nextLast, budgetLeft - cost, rng, player.role);
         value = value * 0.4 + second * 0.6;
       } else if (lvl === 'normal') {
         // 普通难度加一点随机抖动，避免每局完全一样的出牌
@@ -170,7 +170,7 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
 
     const [card] = hand.splice(bestIndex, 1);
     picked.push(card);
-    budgetLeft -= cardCost(card);
+    budgetLeft -= cardCost(card, player.role);
     sim = applyCard(sim, myId, card, rng, lastPicked).players;
     if (card !== 'copy') lastPicked = card;
   }
