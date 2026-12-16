@@ -1,0 +1,534 @@
+package main
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// startTwoPlayerGame 让两个客户端进入同一个 2 人房并等到双方都收到 game_start。
+func startTwoPlayerGame(t *testing.T) (alice, bob *websocket.Conn, aliceStart, bobStart Outbound) {
+	t.Helper()
+	server := newTestServer(t)
+	alice = dialTestClient(t, server)
+	bob = dialTestClient(t, server)
+	readUntil(t, alice, OutWelcome)
+	readUntil(t, bob, OutWelcome)
+
+	sendTestMsg(t, alice, Inbound{Type: InJoin, RoomSize: 2, Name: "阿甲"})
+	readUntil(t, alice, OutJoined)
+	sendTestMsg(t, bob, Inbound{Type: InJoin, RoomSize: 2, Name: "阿乙"})
+	readUntil(t, bob, OutJoined)
+
+	aliceStart = readUntil(t, alice, OutGameStart)
+	bobStart = readUntil(t, bob, OutGameStart)
+	return alice, bob, aliceStart, bobStart
+}
+
+func readGameStateUntil(t *testing.T, conn *websocket.Conn, pred func(*GameStateView) bool) *GameStateView {
+	t.Helper()
+	for {
+		msg := readTestMsg(t, conn)
+		if msg.Type == OutGameState && msg.State != nil && pred(msg.State) {
+			return msg.State
+		}
+	}
+}
+
+func isPlanRound(round int) func(*GameStateView) bool {
+	return func(s *GameStateView) bool {
+		return s.Phase == phasePlan && s.Round == round
+	}
+}
+
+func TestFullRoomDealsCardsPrivately(t *testing.T) {
+	alice, bob, aliceStart, bobStart := startTwoPlayerGame(t)
+
+	aState := readGameStateUntil(t, alice, isPlanRound(1))
+	bState := readGameStateUntil(t, bob, isPlanRound(1))
+
+	if aState.MySeatID != *aliceStart.MySeatID || bState.MySeatID != *bobStart.MySeatID {
+		t.Fatalf("mySeatId mismatch: %d/%d and %d/%d", aState.MySeatID, *aliceStart.MySeatID, bState.MySeatID, *bobStart.MySeatID)
+	}
+	if aState.RoomSize != 2 || bState.RoomSize != 2 || len(aState.Players) != 2 {
+		t.Fatalf("unexpected room/players: %+v", aState)
+	}
+	if aState.TimeLimit != gameThinkSeconds || aState.TimeLeft <= 0 || aState.TimeLeft > gameThinkSeconds {
+		t.Fatalf("unexpected countdown: limit=%d left=%d", aState.TimeLimit, aState.TimeLeft)
+	}
+	// 默认摸 3 张；随机到 Python 的角色每回合多摸 1 张（4 张）
+	for tag, n := range map[string]int{"alice": len(aState.MyHand), "bob": len(bState.MyHand)} {
+		if n != gameDrawPerRound && n != gameDrawPerRound+1 {
+			t.Fatalf("%s expected %d or %d cards, got %d", tag, gameDrawPerRound, gameDrawPerRound+1, n)
+		}
+	}
+	valid := map[string]bool{}
+	for _, key := range cardKeys {
+		valid[key] = true
+	}
+	for _, card := range append(append([]string{}, aState.MyHand...), bState.MyHand...) {
+		if !valid[card] {
+			t.Fatalf("unexpected card key %q", card)
+		}
+	}
+	for _, p := range aState.Players {
+		if !p.Alive || (p.HandCount != gameDrawPerRound && p.HandCount != gameDrawPerRound+1) || len(p.PlayArea) != 0 || p.Ready {
+			t.Fatalf("unexpected initial player state: %+v", p)
+		}
+		if len(p.Bits) != initialBitCount {
+			t.Fatalf("expected %d bits, got %+v", initialBitCount, p.Bits)
+		}
+		for _, bit := range p.Bits {
+			if bit != 1 {
+				t.Fatalf("expected all bits 1, got %+v", p.Bits)
+			}
+		}
+	}
+	if aState.FirstSeatID != 0 && aState.FirstSeatID != 1 {
+		t.Fatalf("unexpected first seat %d", aState.FirstSeatID)
+	}
+}
+
+func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
+	alice, bob, aliceStart, bobStart := startTwoPlayerGame(t)
+	aliceSeat := *aliceStart.MySeatID
+	bobSeat := *bobStart.MySeatID
+
+	readGameStateUntil(t, alice, isPlanRound(1))
+	readGameStateUntil(t, bob, isPlanRound(1))
+
+	// 阿甲插入第 0 张手牌：自己手牌少一张，对手只看到手牌数变化与出牌区
+	sendTestMsg(t, alice, Inbound{Type: InInsertCard, HandIndex: 0})
+	aInserted := readGameStateUntil(t, alice, func(s *GameStateView) bool {
+		n := len(s.MyHand)
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && (n == gameDrawPerRound-1 || n == gameDrawPerRound)
+	})
+	uid := aInserted.Players[aliceSeat].PlayArea[0].UID
+	bSeen := readGameStateUntil(t, bob, func(s *GameStateView) bool {
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && s.Players[aliceSeat].HandCount == gameDrawPerRound-1
+	})
+	if (len(bSeen.MyHand) != gameDrawPerRound && len(bSeen.MyHand) != gameDrawPerRound+1) || bSeen.MySeatID != bobSeat {
+		t.Fatalf("bob should still hold his own cards, got %+v", bSeen.MyHand)
+	}
+
+	// 非法手牌序号返回错误
+	sendTestMsg(t, alice, Inbound{Type: InInsertCard, HandIndex: 99})
+	if msg := readUntil(t, alice, OutError); msg.Error == "" {
+		t.Fatal("expected error for invalid hand index")
+	}
+
+	// 收回出牌区里的牌，手牌恢复原数量
+	sendTestMsg(t, alice, Inbound{Type: InRecallCard, UID: uid})
+	readGameStateUntil(t, alice, func(s *GameStateView) bool {
+		n := len(s.MyHand)
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && (n == gameDrawPerRound || n == gameDrawPerRound+1)
+	})
+	readGameStateUntil(t, bob, func(s *GameStateView) bool {
+		c := s.Players[aliceSeat].HandCount
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && (c == gameDrawPerRound || c == gameDrawPerRound+1)
+	})
+
+	// 收回不存在的牌返回错误
+	sendTestMsg(t, alice, Inbound{Type: InRecallCard, UID: 123456})
+	if msg := readUntil(t, alice, OutError); msg.Error == "" {
+		t.Fatal("expected error for unknown card uid")
+	}
+
+	// 双方各插一张牌
+	sendTestMsg(t, alice, Inbound{Type: InInsertCard, HandIndex: 0})
+	readGameStateUntil(t, alice, func(s *GameStateView) bool {
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1
+	})
+	sendTestMsg(t, bob, Inbound{Type: InInsertCard, HandIndex: 0})
+	readGameStateUntil(t, bob, func(s *GameStateView) bool {
+		return s.Round == 1 && len(s.Players[bobSeat].PlayArea) == 1
+	})
+
+	// 阿甲先点就绪：只标记 ready，不立即结算
+	sendTestMsg(t, alice, Inbound{Type: InResolveNow})
+	readGameStateUntil(t, alice, func(s *GameStateView) bool {
+		return s.Phase == phasePlan && s.Round == 1 && s.Players[aliceSeat].Ready
+	})
+	// 阿乙也点就绪 → 立即进入结算
+	sendTestMsg(t, bob, Inbound{Type: InResolveNow})
+
+	sawCurrentExec := false
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for round 2")
+		}
+		msg := readTestMsg(t, alice)
+		if msg.Type != OutGameState || msg.State == nil {
+			continue
+		}
+		s := msg.State
+		if s.Phase == phaseResolve && s.CurrentExec != nil {
+			sawCurrentExec = true
+		}
+		if s.Round == 2 && s.Phase == phasePlan {
+			if !sawCurrentExec {
+				t.Fatal("expected to see resolve steps before round 2")
+			}
+			// 回合 2 手牌数：剩牌(2/3 张，Python 多 1 张) + 摸牌(3/4 张) → 5~7 张；若被贴死循环且奇数血则跳过摸牌只剩 2~3 张
+			okHand := func(n int) bool { return n >= 2 && n <= gameDrawPerRound+4 }
+			if n := len(s.MyHand); !okHand(n) {
+				t.Fatalf("expected 2~7 (or loop-skipped) cards in round 2, got %d", n)
+			}
+			for _, p := range s.Players {
+				if !p.Alive {
+					continue
+				}
+				okCount := okHand(p.HandCount)
+				if !okCount || len(p.PlayArea) != 0 || p.Ready {
+					t.Fatalf("unexpected round 2 player state: %+v", p)
+				}
+			}
+			break
+		}
+	}
+
+	bState := readGameStateUntil(t, bob, isPlanRound(2))
+	if n := len(bState.MyHand); n < 2 || n > gameDrawPerRound+4 {
+		t.Fatalf("bob expected 2~7 (or loop-skipped) cards in round 2, got %d", n)
+	}
+}
+
+func TestLeaveDuringPlanGivesWinToRemainingPlayer(t *testing.T) {
+	alice, bob, aliceStart, bobStart := startTwoPlayerGame(t)
+	aliceSeat := *aliceStart.MySeatID
+	bobSeat := *bobStart.MySeatID
+
+	readGameStateUntil(t, alice, isPlanRound(1))
+	readGameStateUntil(t, bob, isPlanRound(1))
+
+	sendTestMsg(t, bob, Inbound{Type: InLeave})
+
+	over := readGameStateUntil(t, alice, func(s *GameStateView) bool {
+		return s.Phase == phaseOver
+	})
+	if over.Result == nil || over.Result.Outcome != "win" || over.Result.Round != 1 {
+		t.Fatalf("expected alice to win when bob leaves in round 1, got %+v", over.Result)
+	}
+	if !over.Players[aliceSeat].Alive || over.Players[bobSeat].Alive {
+		t.Fatalf("expected only alice alive, got %+v", over.Players)
+	}
+}
+
+func TestApplyCardRules(t *testing.T) {
+	newPlayers := func() []*gamePlayer {
+		players := make([]*gamePlayer, 3)
+		for i := range players {
+			client := &Client{name: string(rune('A' + i))}
+			players[i] = &gamePlayer{
+				Client: client,
+				SeatID: i,
+				Bits:   []int{1, 1, 1, 1},
+				Alive:  true,
+			}
+		}
+		return players
+	}
+
+	// 重设卡：把第一个 0 位变 1
+	players := newPlayers()
+	players[0].Bits = []int{0, 1, 0, 1}
+	out := applyCard(players, 0, cardReset, "")
+	if players[0].Bits[0] != 1 || bitsToString(players[0].Bits) != "1011" {
+		t.Fatalf("unexpected reset result: %+v", players[0].Bits)
+	}
+	if out.Flash == nil || out.Flash.Type != "heal" {
+		t.Fatalf("expected heal flash, got %+v", out.Flash)
+	}
+
+	// 攻击卡：打到下一家最小的 1 位（bits[0] 是最低位，对应显示的最右一位）
+	players = newPlayers()
+	players[1].Bits = []int{0, 1, 1, 1}
+	out = applyCard(players, 0, cardAttack, "")
+	if out.TargetID == nil || *out.TargetID != 1 || bitsToString(players[1].Bits) != "1100" {
+		t.Fatalf("unexpected attack result: target=%v bits=%+v", out.TargetID, players[1].Bits)
+	}
+
+	// 逆袭卡：打到上一家（0 号的上一家是 2 号）
+	players = newPlayers()
+	out = applyCard(players, 0, cardPrevAttack, "")
+	if out.TargetID == nil || *out.TargetID != 2 || bitsToString(players[2].Bits) != "1110" {
+		t.Fatalf("unexpected prevAttack result: target=%v bits=%+v", out.TargetID, players[2].Bits)
+	}
+
+	// 归零即淘汰；之后的攻击跳过阵亡座位
+	players = newPlayers()
+	players[1].Bits = []int{0, 0, 0, 1}
+	applyCard(players, 0, cardAttack, "")
+	if players[1].Alive {
+		t.Fatal("expected seat 1 to be eliminated after last bit cleared")
+	}
+	out = applyCard(players, 0, cardAttack, "")
+	if out.TargetID == nil || *out.TargetID != 2 {
+		t.Fatalf("expected attack to skip dead seat and hit seat 2, got %v", out.TargetID)
+	}
+}
+
+
+func TestNewCardsRules(t *testing.T) {
+	newPlayers := func() []*gamePlayer {
+		players := make([]*gamePlayer, 2)
+		for i := range players {
+			players[i] = &gamePlayer{
+				Client: &Client{name: string(rune('A' + i))},
+				SeatID: i,
+				Bits:   []int{1, 1, 1, 1},
+				Alive:  true,
+			}
+		}
+		return players
+	}
+
+	// 右移卡：15 → 7（掉 8 分）
+	players := newPlayers()
+	out := applyCard(players, 0, cardShr, "")
+	if bitValue(players[1].Bits) != 7 || out.Flash == nil || out.Flash.Type != "hurt" {
+		t.Fatalf("unexpected shr result: bits=%v out=%+v", players[1].Bits, out)
+	}
+
+	// 交换卡：互换血量
+	players = newPlayers()
+	players[0].Bits = bitsFromValue(3)
+	players[1].Bits = bitsFromValue(14)
+	applyCard(players, 0, cardSwap, "")
+	if bitValue(players[0].Bits) != 14 || bitValue(players[1].Bits) != 3 {
+		t.Fatalf("unexpected swap result: %d / %d", bitValue(players[0].Bits), bitValue(players[1].Bits))
+	}
+
+	// 断点卡：挂上护盾，挡掉下一次攻击（伤害无效、护盾消耗）
+	players = newPlayers()
+	applyCard(players, 0, cardBreak, "")
+	if !players[0].Shield {
+		t.Fatal("expected shield after break")
+	}
+	out = applyCard(players, 1, cardAttack, "")
+	if bitValue(players[0].Bits) != 15 || players[0].Shield {
+		t.Fatalf("expected attack intercepted by shield, bits=%v shield=%v effect=%s", players[0].Bits, players[0].Shield, out.Effect)
+	}
+
+	// 死循环卡：贴在下一家身上
+	players = newPlayers()
+	applyCard(players, 0, cardLoop, "")
+	if !players[1].Loop {
+		t.Fatal("expected loop marker on next player")
+	}
+
+	// 复制卡：重复自己上一张牌；没有上一张则空放
+	players = newPlayers()
+	players[1].Bits = bitsFromValue(12) // 1100：攻击掉 4 → 8
+	applyCard(players, 0, cardCopy, cardAttack)
+	if bitValue(players[1].Bits) != 8 {
+		t.Fatalf("expected copy of attack to deal 4, got %d", bitValue(players[1].Bits))
+	}
+	players = newPlayers()
+	out = applyCard(players, 0, cardCopy, "")
+	if bitValue(players[1].Bits) != 15 {
+		t.Fatalf("expected copy without prev to be no-op, got %d", bitValue(players[1].Bits))
+	}
+}
+
+func TestLoopJudgementSkipsDrawWhenOdd(t *testing.T) {
+	mk := func(seat, hp int, loop bool) *gamePlayer {
+		return &gamePlayer{
+			SeatID: seat,
+			Bits:   bitsFromValue(hp),
+			Alive:  true,
+			Loop:   loop,
+		}
+	}
+	h := &Hub{}
+	room := &Room{}
+	g := &Game{Players: []*gamePlayer{mk(0, 15, true), mk(1, 8, true)}}
+	h.startRoundLocked(room, g)
+	if len(g.Players[0].Hand) != 0 {
+		t.Fatalf("odd-hp player should skip draw, got %d cards", len(g.Players[0].Hand))
+	}
+	if len(g.Players[1].Hand) != gameDrawPerRound {
+		t.Fatalf("even-hp player should draw %d cards, got %d", gameDrawPerRound, len(g.Players[1].Hand))
+	}
+	if g.Players[0].Loop || g.Players[1].Loop {
+		t.Fatal("loop markers should be consumed after judgement")
+	}
+	if !strings.Contains(g.RoundNotice, "跳过摸牌") {
+		t.Fatalf("expected round notice, got %q", g.RoundNotice)
+	}
+}
+
+func TestInsertRespectsClockCycles(t *testing.T) {
+	c := &Client{name: "A", done: make(chan struct{}), send: make(chan []byte, 16)}
+	room := &Room{}
+	p := &gamePlayer{
+		Client: c, SeatID: 0, Bits: []int{1, 1, 1, 1}, Alive: true,
+		Hand:     []string{"attack"},
+		PlayArea: []PlayedCard{{UID: 1, Card: cardShr}, {UID: 2, Card: cardAttack}},
+	}
+	g := &Game{Players: []*gamePlayer{p}, Phase: phasePlan}
+	room.Game = g
+	c.room = room
+	h := &Hub{}
+	c.hub = h
+	// 已用 3 个周期（右移 2 + 攻击 1），再插 1 费的攻击卡必须被拒绝
+	if err := h.insertCard(c, 0); err == nil {
+		t.Fatal("expected clock cycle limit error")
+	}
+	// 收回一张后周期恢复，可以再插
+	p.PlayArea = p.PlayArea[:1]
+	if err := h.insertCard(c, 0); err != nil {
+		t.Fatalf("expected insert to succeed after freeing cycles, got %v", err)
+	}
+}
+
+
+func TestRolePassives(t *testing.T) {
+	// 周期：汇编 4，其余 3；SQL 的重设/倒置 0 费
+	if cyclesMax(roleASM) != 4 || cyclesMax(rolePython) != 3 {
+		t.Fatalf("unexpected cyclesMax: %d/%d", cyclesMax(roleASM), cyclesMax(rolePython))
+	}
+	if cardCost(cardReset, roleSQL) != 0 || cardCost(cardFlip, roleSQL) != 0 || cardCost(cardShr, roleSQL) != 2 {
+		t.Fatal("unexpected sql cost discount")
+	}
+	// 摸牌：Python 摸 4 张；Haskell 手牌上限 10
+	h := &Hub{}
+	room := &Room{}
+	mk := func(seat int, role string) *gamePlayer {
+		return &gamePlayer{SeatID: seat, Bits: []int{1, 1, 1, 1}, Alive: true, Role: role, Hand: []string{}}
+	}
+	g := &Game{Players: []*gamePlayer{mk(0, rolePython), mk(1, roleHaskell), mk(2, roleASM)}}
+	h.startRoundLocked(room, g)
+	if len(g.Players[0].Hand) != gameDrawPerRound+1 {
+		t.Fatalf("python should draw %d, got %d", gameDrawPerRound+1, len(g.Players[0].Hand))
+	}
+	hs := mk(1, roleHaskell)
+	hs.Hand = make([]string, 9) // 已有 9 张：还能摸 1 张到 10 张上限
+	g2 := &Game{Players: []*gamePlayer{hs}}
+	h.startRoundLocked(room, g2)
+	if len(hs.Hand) != 10 {
+		t.Fatalf("haskell hand cap should be 10, got %d", len(hs.Hand))
+	}
+
+	// C 语言：攻击灭最高位（15 → 7，掉 8 分）
+	players := []*gamePlayer{
+		{Client: &Client{name: "C子"}, SeatID: 0, Bits: []int{1, 1, 1, 1}, Alive: true, Role: roleC},
+		{Client: &Client{name: "乙"}, SeatID: 1, Bits: []int{1, 1, 1, 1}, Alive: true, Role: rolePython},
+	}
+	applyCard(players, 0, cardAttack, "")
+	if bitValue(players[1].Bits) != 7 {
+		t.Fatalf("C attack should clear highest bit (15→7), got %d", bitValue(players[1].Bits))
+	}
+
+	// JavaScript：倒置卡有灭着的小灯必定点亮（不会掉血/出局）
+	players = []*gamePlayer{
+		{Client: &Client{name: "JS"}, SeatID: 0, Bits: bitsFromValue(1), Alive: true, Role: roleJavaScript},
+		{Client: &Client{name: "乙"}, SeatID: 1, Bits: []int{1, 1, 1, 1}, Alive: true},
+	}
+	for i := 0; i < 20; i++ {
+		applyCard(players, 0, cardFlip, "")
+		if bitValue(players[0].Bits) == 0 {
+			t.Fatal("JS flip should never kill the owner")
+		}
+	}
+}
+
+func TestIdentityMode(t *testing.T) {
+	// evaluateIdentityWinner 各种局面
+	mk := func(identity string, alive bool) *gamePlayer {
+		return &gamePlayer{Identity: identity, Alive: alive, Bits: bitsFromValue(15)}
+	}
+	cases := []struct {
+		name    string
+		players []*gamePlayer
+		want    string
+	}{
+		{"root alive & threats dead", []*gamePlayer{mk(identityRoot, true), mk(identityThread, false), mk(identityVirus, false), mk(identityTrojan, false)}, identityRoot},
+		{"root alive & virus alive", []*gamePlayer{mk(identityRoot, true), mk(identityThread, true), mk(identityVirus, true), mk(identityTrojan, false)}, ""},
+		{"root dead, virus alive, trojan alive", []*gamePlayer{mk(identityRoot, false), mk(identityThread, false), mk(identityVirus, true), mk(identityTrojan, true)}, identityVirus},
+		{"root dead, only trojan left", []*gamePlayer{mk(identityRoot, false), mk(identityThread, false), mk(identityVirus, false), mk(identityTrojan, true)}, identityTrojan},
+		{"root dead, trojan dead, virus dead", []*gamePlayer{mk(identityRoot, false), mk(identityThread, true), mk(identityVirus, false), mk(identityTrojan, false)}, identityVirus},
+	}
+	for _, c := range cases {
+		if got := evaluateIdentityWinner(c.players); got != c.want {
+			t.Fatalf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+
+	// 4 人房 newGame 分配身份：恰好是四个不同身份，mode=identity；3 人房是 classic
+	room4 := &Room{Seats: make([]*Client, 4)}
+	for i := range room4.Seats {
+		room4.Seats[i] = &Client{name: "P" + strconv.Itoa(i)}
+	}
+	g := newGame(room4)
+	if g.Mode != modeIdentity {
+		t.Fatalf("4 人房应为 identity 模式，got %s", g.Mode)
+	}
+	seen := map[string]bool{}
+	for _, p := range g.Players {
+		if p == nil || p.Identity == "" {
+			t.Fatal("4 人房每个座位都应有身份")
+		}
+		seen[p.Identity] = true
+	}
+	if len(seen) != 4 {
+		t.Fatalf("4 个身份应各不相同，got %v", seen)
+	}
+	room3 := &Room{Seats: []*Client{{name: "A"}, {name: "B"}, {name: "C"}}}
+	if g3 := newGame(room3); g3.Mode != modeClassic {
+		t.Fatalf("3 人房应为 classic 模式，got %s", g3.Mode)
+	}
+
+	// stateFor：对局中只暴露自己的身份；结束后全员公开并给出胜方与个人结果
+	g.Phase = phaseResolve
+	meSeat := 0
+	for i, p := range g.Players {
+		if p.Identity == identityRoot {
+			meSeat = i
+		}
+	}
+	snap := g.stateFor(meSeat)
+	if snap.Mode != modeIdentity {
+		t.Fatalf("state mode = %s", snap.Mode)
+	}
+	for _, pv := range snap.Players {
+		if pv.SeatID == meSeat {
+			if pv.Identity != identityRoot {
+				t.Fatalf("本人应看到自己的身份，got %q", pv.Identity)
+			}
+		} else if pv.Identity != "" {
+			t.Fatalf("对局中不应暴露他人身份，seat %d got %q", pv.SeatID, pv.Identity)
+		}
+	}
+	// 让主进程存活、其他三人出局 → 主进程阵营胜
+	for i, p := range g.Players {
+		if i != meSeat {
+			p.Alive = false
+			p.Bits = bitsFromValue(0)
+		}
+	}
+	g.Phase = phaseOver
+	over := g.stateFor(meSeat)
+	for _, pv := range over.Players {
+		if pv.Identity == "" {
+			t.Fatalf("结束后应公开全部身份，seat %d 为空", pv.SeatID)
+		}
+	}
+	if over.Result == nil || over.Result.Winner != identityRoot || over.Result.Outcome != "win" || len(over.Result.Identities) != 4 {
+		t.Fatalf("unexpected result for root: %+v", over.Result)
+	}
+	// 内核线程与主进程同阵营，同样判 win
+	threadSeat := 0
+	for i, p := range g.Players {
+		if p.Identity == identityThread {
+			threadSeat = i
+		}
+	}
+	if r := g.stateFor(threadSeat).Result; r == nil || r.Outcome != "win" {
+		t.Fatalf("thread should share root camp win, got %+v", r)
+	}
+}

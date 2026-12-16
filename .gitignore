@@ -1,23 +1,34 @@
-# 编辑器与 IDE
+# 依赖（构建产物 frontend/dist 随仓库提交，新克隆即可双击根目录 index.html 运行）
+node_modules/
+*.local
+
+# Go 后端
+backend/*.exe
+backend/*.test
+backend/*.out
+coverage.out
+*.prof
+# 本地编译的二进制（不入库，曾误提交的 programming-war-linux 已移除）
+programming-war-linux
+programming-war-darwin
+programming-war-windows.exe
+programming-war-backend
+backend/backend
+
+# 环境变量（.env.example 可提交）
+.env
+.env.*
+!.env.example
+
+# 日志
+*.log
+npm-debug.log*
+
+# 编辑器与系统文件
 .vscode/
 .idea/
-*.swp
-*.swo
-*~
-
-# 操作系统
 .DS_Store
 Thumbs.db
-desktop.ini
 
-# 依赖与构建产物
-node_modules/
-dist/
-build/
-
-# 本地调试产物
-_*.png
-_*.mjs
-_payload.json
-_*.py
-_cdp_profile/
+# 本地工作记录
+.workbuddy/

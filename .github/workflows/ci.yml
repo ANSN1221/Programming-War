@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+          # 仓库带 vendor 目录，离线也可构建（只在有改动时用到 module cache）
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build -o /dev/null .
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: dist 产物与源码同步检查
+        run: |
+          if ! git diff --quiet -- dist; then
+            echo "::error::frontend/dist 与源码不一致，请在本地运行 npm run build 并提交 dist"
+            git diff --stat -- dist
+            exit 1
+          fi
