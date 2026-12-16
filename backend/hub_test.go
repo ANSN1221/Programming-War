@@ -43,7 +43,8 @@ func sendTestMsg(t *testing.T, conn *websocket.Conn, msg Inbound) {
 
 func readTestMsg(t *testing.T, conn *websocket.Conn) Outbound {
 	t.Helper()
-	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	// 10 秒：CI 上 -race 单核跑完整套测试时广播可能变慢，3 秒容易误报读超时
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	_, data, err := conn.ReadMessage()
 	if err != nil {
 		t.Fatalf("read failed: %v", err)

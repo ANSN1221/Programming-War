@@ -9,6 +9,14 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// drawsForRole 返回某角色每回合的摸牌数：Python 摸 4 张，其余 3 张（与 game.go startRoundLocked 一致）。
+func drawsForRole(role string) int {
+	if role == rolePython {
+		return gameDrawPerRound + 1
+	}
+	return gameDrawPerRound
+}
+
 // startTwoPlayerGame 让两个客户端进入同一个 2 人房并等到双方都收到 game_start。
 func startTwoPlayerGame(t *testing.T) (alice, bob *websocket.Conn, aliceStart, bobStart Outbound) {
 	t.Helper()
@@ -60,9 +68,10 @@ func TestFullRoomDealsCardsPrivately(t *testing.T) {
 		t.Fatalf("unexpected countdown: limit=%d left=%d", aState.TimeLimit, aState.TimeLeft)
 	}
 	// 默认摸 3 张；随机到 Python 的角色每回合多摸 1 张（4 张）
-	for tag, n := range map[string]int{"alice": len(aState.MyHand), "bob": len(bState.MyHand)} {
-		if n != gameDrawPerRound && n != gameDrawPerRound+1 {
-			t.Fatalf("%s expected %d or %d cards, got %d", tag, gameDrawPerRound, gameDrawPerRound+1, n)
+	for tag, st := range map[string]*GameStateView{"alice": aState, "bob": bState} {
+		want := drawsForRole(st.Players[st.MySeatID].Role)
+		if len(st.MyHand) != want {
+			t.Fatalf("%s expected %d cards for role %s, got %d", tag, want, st.Players[st.MySeatID].Role, len(st.MyHand))
 		}
 	}
 	valid := map[string]bool{}
@@ -75,7 +84,7 @@ func TestFullRoomDealsCardsPrivately(t *testing.T) {
 		}
 	}
 	for _, p := range aState.Players {
-		if !p.Alive || (p.HandCount != gameDrawPerRound && p.HandCount != gameDrawPerRound+1) || len(p.PlayArea) != 0 || p.Ready {
+		if !p.Alive || p.HandCount != drawsForRole(p.Role) || len(p.PlayArea) != 0 || p.Ready {
 			t.Fatalf("unexpected initial player state: %+v", p)
 		}
 		if len(p.Bits) != initialBitCount {
@@ -102,15 +111,23 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 
 	// 阿甲插入第 0 张手牌：自己手牌少一张，对手只看到手牌数变化与出牌区
 	sendTestMsg(t, alice, Inbound{Type: InInsertCard, HandIndex: 0})
+	aliceRole := ""
+
+	// 插一张后的正确手牌数 = 角色摸牌数 - 1（Python 是 3，其余是 2）
+	afterInsert := func(seatID, n int, role string) bool { return n == drawsForRole(role)-1 }
 	aInserted := readGameStateUntil(t, alice, func(s *GameStateView) bool {
-		n := len(s.MyHand)
-		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && (n == gameDrawPerRound-1 || n == gameDrawPerRound)
+		role := s.Players[aliceSeat].Role
+		if s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && afterInsert(aliceSeat, len(s.MyHand), role) {
+			return true
+		}
+		return false
 	})
+	aliceRole = aInserted.Players[aliceSeat].Role
 	uid := aInserted.Players[aliceSeat].PlayArea[0].UID
 	bSeen := readGameStateUntil(t, bob, func(s *GameStateView) bool {
-		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && s.Players[aliceSeat].HandCount == gameDrawPerRound-1
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 1 && afterInsert(aliceSeat, s.Players[aliceSeat].HandCount, aliceRole)
 	})
-	if (len(bSeen.MyHand) != gameDrawPerRound && len(bSeen.MyHand) != gameDrawPerRound+1) || bSeen.MySeatID != bobSeat {
+	if len(bSeen.MyHand) != drawsForRole(bSeen.Players[bobSeat].Role) || bSeen.MySeatID != bobSeat {
 		t.Fatalf("bob should still hold his own cards, got %+v", bSeen.MyHand)
 	}
 
@@ -123,12 +140,10 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 	// 收回出牌区里的牌，手牌恢复原数量
 	sendTestMsg(t, alice, Inbound{Type: InRecallCard, UID: uid})
 	readGameStateUntil(t, alice, func(s *GameStateView) bool {
-		n := len(s.MyHand)
-		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && (n == gameDrawPerRound || n == gameDrawPerRound+1)
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && len(s.MyHand) == drawsForRole(aliceRole)
 	})
 	readGameStateUntil(t, bob, func(s *GameStateView) bool {
-		c := s.Players[aliceSeat].HandCount
-		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && (c == gameDrawPerRound || c == gameDrawPerRound+1)
+		return s.Round == 1 && len(s.Players[aliceSeat].PlayArea) == 0 && s.Players[aliceSeat].HandCount == drawsForRole(aliceRole)
 	})
 
 	// 收回不存在的牌返回错误
