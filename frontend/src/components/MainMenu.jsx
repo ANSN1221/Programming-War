@@ -11,6 +11,7 @@ export default function MainMenu({
   onOpenRules,
   theme = 'classic',
   onCycleTheme,
+  onStartRun,
   stats,
 }) {
   const [draft, setDraft] = useState(playerName);
@@ -85,6 +86,16 @@ export default function MainMenu({
         </div>
 
         <div className="menu-actions">
+          {onStartRun && (
+            <button
+              type="button"
+              className="menu-rules-btn menu-run-btn"
+              onClick={onStartRun}
+              title="单机肉鸽：连续 5 关，每过一关三选一拿插件"
+            >
+              🛠 刷机模式（单机肉鸽 5 关）
+            </button>
+          )}
           <button type="button" className="menu-rules-btn" onClick={onOpenRules}>
             📖 玩法说明（小白版）
           </button>

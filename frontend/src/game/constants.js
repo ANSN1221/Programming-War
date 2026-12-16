@@ -182,3 +182,87 @@ export function normalizeRole(role) {
 export function randomRole(rng = Math.random) {
   return ROLE_KEYS[Math.floor(rng() * ROLE_KEYS.length)];
 }
+
+/*
+ * 4 人身份暗牌局（仅 4 人房自动开启；单机 4 人房同样生效）
+ * root 主进程 + thread 内核线程 一队；virus 病毒 一队；trojan 木马 是内奸（独狼）。
+ */
+export const IDENTITIES = {
+  root: {
+    key: 'root',
+    name: '主进程',
+    emoji: '🧠',
+    camp: 'root',
+    desc: '把病毒和木马全部清掉你就赢（内核线程是你的帮手）',
+  },
+  thread: {
+    key: 'thread',
+    name: '内核线程',
+    emoji: '🧵',
+    camp: 'root',
+    desc: '主进程的帮手：主进程活着并清掉病毒、木马，你和他一起赢',
+  },
+  virus: {
+    key: 'virus',
+    name: '病毒',
+    emoji: '🦠',
+    camp: 'virus',
+    desc: '只要主进程出局你就赢（除非最后只剩木马一个人）',
+  },
+  trojan: {
+    key: 'trojan',
+    name: '木马',
+    emoji: '🐴',
+    camp: 'trojan',
+    desc: '内奸：把其他人全清掉，最后只剩你自己时获胜',
+  },
+};
+
+export const IDENTITY_KEYS = ['root', 'thread', 'virus', 'trojan'];
+
+export const CAMP_LABELS = { root: '主进程阵营', virus: '病毒阵营', trojan: '木马' };
+
+/*
+ * 单机「刷机模式」（肉鸽）：连续 5 关，每过一关三选一拿一个插件（加成永久生效到本轮结束）。
+ * 4 人房那一关（第 5 关）自动是身份暗牌局。
+ */
+export const RUN_STAGES = [
+  { name: '单核测试', size: 2, aiLevel: 'easy', desc: '2 人经典混战 · 1 个简单机器人' },
+  { name: '多线程竞争', size: 3, aiLevel: 'easy', desc: '3 人经典混战 · 2 个简单机器人' },
+  { name: '死锁迷宫', size: 2, aiLevel: 'normal', desc: '2 人经典混战 · 1 个普通机器人' },
+  { name: '内存风暴', size: 3, aiLevel: 'normal', desc: '3 人经典混战 · 2 个普通机器人' },
+  { name: '内核崩溃', size: 4, aiLevel: 'hard', desc: '4 人身份暗牌局 · 3 个困难机器人' },
+];
+
+export const RUN_UPGRADES = [
+  { key: 'cycles', name: '⚡ 超频供电', desc: '每回合时钟周期 +1（最多叠 2 层）', max: 2 },
+  { key: 'draw', name: '📡 加宽总线', desc: '每回合多摸 1 张牌（最多叠 2 层）', max: 2 },
+  { key: 'hand', name: '🧠 扩容缓存', desc: '手牌上限 +2（最多叠 2 层）', max: 2 },
+  { key: 'discount2', name: '🔩 精简指令集', desc: '所有 2 费牌变成 1 费（限 1 次）', max: 1 },
+];
+
+export function emptyRunMods() {
+  return { cycles: 0, draw: 0, hand: 0, discount2: 0 };
+}
+
+export function rollRunUpgrades(mods = {}, rng = Math.random) {
+  const bag = RUN_UPGRADES.filter(upgrade => (mods[upgrade.key] || 0) < upgrade.max);
+  const picked = [];
+  while (picked.length < 3 && bag.length > 0) {
+    picked.push(bag.splice(Math.floor(rng() * bag.length), 1)[0]);
+  }
+  return picked;
+}
+
+export function applyRunUpgrade(mods = {}, key) {
+  return { ...emptyRunMods(), ...mods, [key]: (mods[key] || 0) + 1 };
+}
+
+export function runModsSummary(mods = {}) {
+  const parts = [];
+  if (mods.cycles) parts.push(`⚡周期+${mods.cycles}`);
+  if (mods.draw) parts.push(`摸牌+${mods.draw}`);
+  if (mods.hand) parts.push(`手牌上限+${mods.hand}`);
+  if (mods.discount2) parts.push('2 费牌 -1 费');
+  return parts.length > 0 ? parts.join(' · ') : '暂无插件';
+}

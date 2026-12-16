@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -172,15 +173,16 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 			if !sawCurrentExec {
 				t.Fatal("expected to see resolve steps before round 2")
 			}
-			// 正常是 2 张剩牌 + 摸 3 张 = 5 张（Python 摸 4 张 = 6 张）；若被贴了死循环且是奇数血则跳过摸牌只剩 2 张
-			if n := len(s.MyHand); n != gameDrawPerRound+2 && n != gameDrawPerRound+3 && n != 2 {
-				t.Fatalf("expected 5/6 (or 2 when loop-skipped) cards in round 2, got %d", n)
+			// 回合 2 手牌数：剩牌(2/3 张，Python 多 1 张) + 摸牌(3/4 张) → 5~7 张；若被贴死循环且奇数血则跳过摸牌只剩 2~3 张
+			okHand := func(n int) bool { return n >= 2 && n <= gameDrawPerRound+4 }
+			if n := len(s.MyHand); !okHand(n) {
+				t.Fatalf("expected 2~7 (or loop-skipped) cards in round 2, got %d", n)
 			}
 			for _, p := range s.Players {
 				if !p.Alive {
 					continue
 				}
-				okCount := p.HandCount == gameDrawPerRound+2 || p.HandCount == gameDrawPerRound+3 || p.HandCount == 2
+				okCount := okHand(p.HandCount)
 				if !okCount || len(p.PlayArea) != 0 || p.Ready {
 					t.Fatalf("unexpected round 2 player state: %+v", p)
 				}
@@ -190,8 +192,8 @@ func TestInsertRecallAndReadyResolvesRound(t *testing.T) {
 	}
 
 	bState := readGameStateUntil(t, bob, isPlanRound(2))
-	if n := len(bState.MyHand); n != gameDrawPerRound+2 && n != gameDrawPerRound+3 && n != 2 {
-		t.Fatalf("bob expected 5/6 (or 2 when loop-skipped) cards in round 2, got %d", n)
+	if n := len(bState.MyHand); n < 2 || n > gameDrawPerRound+4 {
+		t.Fatalf("bob expected 2~7 (or loop-skipped) cards in round 2, got %d", n)
 	}
 }
 
@@ -432,5 +434,101 @@ func TestRolePassives(t *testing.T) {
 		if bitValue(players[0].Bits) == 0 {
 			t.Fatal("JS flip should never kill the owner")
 		}
+	}
+}
+
+func TestIdentityMode(t *testing.T) {
+	// evaluateIdentityWinner 各种局面
+	mk := func(identity string, alive bool) *gamePlayer {
+		return &gamePlayer{Identity: identity, Alive: alive, Bits: bitsFromValue(15)}
+	}
+	cases := []struct {
+		name    string
+		players []*gamePlayer
+		want    string
+	}{
+		{"root alive & threats dead", []*gamePlayer{mk(identityRoot, true), mk(identityThread, false), mk(identityVirus, false), mk(identityTrojan, false)}, identityRoot},
+		{"root alive & virus alive", []*gamePlayer{mk(identityRoot, true), mk(identityThread, true), mk(identityVirus, true), mk(identityTrojan, false)}, ""},
+		{"root dead, virus alive, trojan alive", []*gamePlayer{mk(identityRoot, false), mk(identityThread, false), mk(identityVirus, true), mk(identityTrojan, true)}, identityVirus},
+		{"root dead, only trojan left", []*gamePlayer{mk(identityRoot, false), mk(identityThread, false), mk(identityVirus, false), mk(identityTrojan, true)}, identityTrojan},
+		{"root dead, trojan dead, virus dead", []*gamePlayer{mk(identityRoot, false), mk(identityThread, true), mk(identityVirus, false), mk(identityTrojan, false)}, identityVirus},
+	}
+	for _, c := range cases {
+		if got := evaluateIdentityWinner(c.players); got != c.want {
+			t.Fatalf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+
+	// 4 人房 newGame 分配身份：恰好是四个不同身份，mode=identity；3 人房是 classic
+	room4 := &Room{Seats: make([]*Client, 4)}
+	for i := range room4.Seats {
+		room4.Seats[i] = &Client{name: "P" + strconv.Itoa(i)}
+	}
+	g := newGame(room4)
+	if g.Mode != modeIdentity {
+		t.Fatalf("4 人房应为 identity 模式，got %s", g.Mode)
+	}
+	seen := map[string]bool{}
+	for _, p := range g.Players {
+		if p == nil || p.Identity == "" {
+			t.Fatal("4 人房每个座位都应有身份")
+		}
+		seen[p.Identity] = true
+	}
+	if len(seen) != 4 {
+		t.Fatalf("4 个身份应各不相同，got %v", seen)
+	}
+	room3 := &Room{Seats: []*Client{{name: "A"}, {name: "B"}, {name: "C"}}}
+	if g3 := newGame(room3); g3.Mode != modeClassic {
+		t.Fatalf("3 人房应为 classic 模式，got %s", g3.Mode)
+	}
+
+	// stateFor：对局中只暴露自己的身份；结束后全员公开并给出胜方与个人结果
+	g.Phase = phaseResolve
+	meSeat := 0
+	for i, p := range g.Players {
+		if p.Identity == identityRoot {
+			meSeat = i
+		}
+	}
+	snap := g.stateFor(meSeat)
+	if snap.Mode != modeIdentity {
+		t.Fatalf("state mode = %s", snap.Mode)
+	}
+	for _, pv := range snap.Players {
+		if pv.SeatID == meSeat {
+			if pv.Identity != identityRoot {
+				t.Fatalf("本人应看到自己的身份，got %q", pv.Identity)
+			}
+		} else if pv.Identity != "" {
+			t.Fatalf("对局中不应暴露他人身份，seat %d got %q", pv.SeatID, pv.Identity)
+		}
+	}
+	// 让主进程存活、其他三人出局 → 主进程阵营胜
+	for i, p := range g.Players {
+		if i != meSeat {
+			p.Alive = false
+			p.Bits = bitsFromValue(0)
+		}
+	}
+	g.Phase = phaseOver
+	over := g.stateFor(meSeat)
+	for _, pv := range over.Players {
+		if pv.Identity == "" {
+			t.Fatalf("结束后应公开全部身份，seat %d 为空", pv.SeatID)
+		}
+	}
+	if over.Result == nil || over.Result.Winner != identityRoot || over.Result.Outcome != "win" || len(over.Result.Identities) != 4 {
+		t.Fatalf("unexpected result for root: %+v", over.Result)
+	}
+	// 内核线程与主进程同阵营，同样判 win
+	threadSeat := 0
+	for i, p := range g.Players {
+		if p.Identity == identityThread {
+			threadSeat = i
+		}
+	}
+	if r := g.stateFor(threadSeat).Result; r == nil || r.Outcome != "win" {
+		t.Fatalf("thread should share root camp win, got %+v", r)
 	}
 }

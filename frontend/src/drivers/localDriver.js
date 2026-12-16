@@ -2,6 +2,7 @@ import {
   CARD_KEYS,
   CHAT_MAX_LENGTH,
   CHAT_MAX_MESSAGES,
+  IDENTITY_KEYS,
   INITIAL_BITS,
   MAX_PLAY,
   ROLE_KEYS,
@@ -15,7 +16,9 @@ import {
   cardCost,
   cyclesLeft,
   drawCount,
+  evaluateIdentityWinner,
   handCap,
+  identityCamp,
   previewTargetId,
 } from '../game/logic.js';
 import { chooseAiPlays, normalizeAiLevel } from '../game/ai.js';
@@ -40,7 +43,7 @@ const AI_JITTER_MS = 500;
  *   selectCard(index) / insertCard() / recallCard(uid) / resolveNow()
  *   sendChat(text)：联网驱动把消息发给服务端并广播，其他玩家从快照 chat 里收到；单机驱动只追加到本地
  */
-export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal', speed = 1, role = 'random' }) {
+export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rng = Math.random, aiLevel = 'normal', speed = 1, role = 'random', mods = null }) {
   const level = normalizeAiLevel(aiLevel);
   /* 结算播放倍速（1× / 2× / 3×）：只影响逐张结算的动画等待，不影响规划阶段倒计时 */
   let resolveSpeed = [1, 2, 3].includes(Number(speed)) ? Number(speed) : 1;
@@ -68,6 +71,8 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     avatar: seat.avatar,
   }));
   const roomSize = occupants.length;
+  // 4 人房自动进入身份暗牌局（单机/联网一致）；2~3 人房是经典混战
+  const mode = roomSize === 4 ? 'identity' : 'classic';
   const humanOccupant = occupants.find(occupant => occupant.kind === 'human') || {
     name: '你',
     avatar: '😎',
@@ -100,6 +105,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     const me = players[mySeatId];
     return {
       roomSize,
+      mode,
       mySeatId,
       phase,
       round,
@@ -112,8 +118,13 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         avatar: p.avatar,
         kind: p.kind,
         role: p.role,
+        identity: mode === 'identity' && (p.seatId === mySeatId || phase === 'over') ? p.identity : null,
         alive: p.alive,
         bits: [...p.bits],
+        bonusCycles: p.bonusCycles || 0,
+        bonusDraw: p.bonusDraw || 0,
+        bonusHand: p.bonusHand || 0,
+        discount2: Boolean(p.discount2),
         handCount: p.hand.length,
         playArea: p.playArea.map(item => ({ uid: item.uid, card: item.card })),
         flash: p.flash,
@@ -208,10 +219,10 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
   /* 把机器人本回合选好的下一张牌（cardKey）插进出牌区：简单难度插在随机位置，普通/困难按选择顺序追加 */
   function aiInsertCard(player, cardKey) {
     if (player.hand.length === 0 || player.playArea.length >= MAX_PLAY) return false;
-    if (cardCost(cardKey, player.role) > cyclesLeft(player)) return false;
+    if (cardCost(cardKey, player.role, player.discount2) > cyclesLeft(player)) return false;
     let handIndex = player.hand.indexOf(cardKey);
-    if (handIndex < 0 || cardCost(player.hand[handIndex], player.role) > cyclesLeft(player)) {
-      const affordable = player.hand.map((card, idx) => (cardCost(card, player.role) <= cyclesLeft(player) ? idx : -1)).filter(idx => idx >= 0);
+    if (handIndex < 0 || cardCost(player.hand[handIndex], player.role, player.discount2) > cyclesLeft(player)) {
+      const affordable = player.hand.map((card, idx) => (cardCost(card, player.role, player.discount2) <= cyclesLeft(player) ? idx : -1)).filter(idx => idx >= 0);
       if (affordable.length === 0) return false;
       handIndex = affordable[Math.floor(rng() * affordable.length)];
     }
@@ -234,6 +245,19 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       if (bot && bot.alive) aiInsertCard(bot, task.card);
     }
     pendingAiTasks = [];
+  }
+
+  /* 身份局里机器人的队友集合：主进程 & 内核线程互为队友；病毒、木马各自为战 */
+  function teamIdsFor(bot) {
+    if (mode !== 'identity') return null;
+    if (bot.identity === 'root' || bot.identity === 'thread') {
+      const ids = new Set();
+      for (const p of players) {
+        if (p.identity === 'root' || p.identity === 'thread') ids.add(p.seatId);
+      }
+      return ids;
+    }
+    return null;
   }
 
   /* ===== 回合流程 ===== */
@@ -276,8 +300,8 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         p.skipDraw = false;
         continue;
       }
-      const cap = handCap(p.role);
-      for (let k = 0; k < drawCount(p.role) && p.hand.length < cap; k++) p.hand.push(randomCard());
+      const cap = handCap(p.role, p.bonusHand);
+      for (let k = 0; k < drawCount(p.role, p.bonusDraw) && p.hand.length < cap; k++) p.hand.push(randomCard());
     }
     publish();
 
@@ -285,7 +309,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     pendingAiTasks = [];
     bots.forEach((bot, botIndex) => {
       // 本回合机器人要依次打出的牌（普通/困难由 ai.js 的策略挑选，简单随机）
-      const planned = chooseAiPlays({ player: bot, players, level, rng });
+      const planned = chooseAiPlays({ player: bot, players, level, rng, teamIds: teamIdsFor(bot) });
       planned.forEach((cardKey, k) => {
         const base = AI_BASE_DELAY_MS
           + botIndex * AI_SEAT_STAGGER_MS
@@ -342,15 +366,31 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
   function checkGameOver() {
     const me = players[mySeatId];
     const alive = players.filter(p => p.alive);
-    if (!me || !me.alive || alive.length <= 1) {
-      phase = 'over';
-      stopCountdown();
-      const win = Boolean(me && me.alive) && alive.length === 1;
-      result = { outcome: win ? 'win' : 'lose', round };
-      publish();
-      return true;
+    let ended = false;
+    let winner = null;
+    if (mode === 'identity') {
+      winner = evaluateIdentityWinner(players);
+      ended = Boolean(winner);
+    } else {
+      ended = !me || !me.alive || alive.length <= 1;
     }
-    return false;
+    if (!ended) return false;
+    phase = 'over';
+    stopCountdown();
+    let win;
+    if (mode === 'identity') {
+      win = Boolean(me && me.identity) && identityCamp(me.identity) === winner;
+    } else {
+      win = Boolean(me && me.alive) && alive.length === 1;
+    }
+    result = { outcome: win ? 'win' : 'lose', round };
+    if (mode === 'identity') {
+      result.winner = winner;
+      result.myIdentity = me ? me.identity : null;
+      result.identities = Object.fromEntries(players.map(p => [p.seatId, p.identity]));
+    }
+    publish();
+    return true;
   }
 
   async function beginResolve() {
@@ -417,7 +457,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
     const me = players[mySeatId];
     if (!me || !me.alive || me.playArea.length >= MAX_PLAY) return;
     if (!Number.isInteger(index) || index < 0 || index >= me.hand.length) return;
-    if (cardCost(me.hand[index], me.role) > cyclesLeft(me)) return;
+    if (cardCost(me.hand[index], me.role, me.discount2) > cyclesLeft(me)) return;
     selectedCardIndex = selectedCardIndex === index ? null : index;
     publish();
   }
@@ -432,7 +472,7 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
       return;
     }
     const chosen = me.hand[selectedCardIndex];
-    if (cardCost(chosen, me.role) > cyclesLeft(me)) {
+    if (cardCost(chosen, me.role, me.discount2) > cyclesLeft(me)) {
       selectedCardIndex = null;
       publish();
       return;
@@ -492,6 +532,15 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
 
     const next = new Array(roomSize);
     const chosenRole = normalizeRole(role);
+    // 身份局：洗牌后把 主进程 / 内核线程 / 病毒 / 木马 随机分给 4 个座位
+    let identityBag = null;
+    if (mode === 'identity') {
+      identityBag = [...IDENTITY_KEYS];
+      for (let i = identityBag.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [identityBag[i], identityBag[j]] = [identityBag[j], identityBag[i]];
+      }
+    }
     occupants.forEach((occupant, index) => {
       const seatId = seatIds[index];
       const isHuman = occupant.kind === 'human';
@@ -503,6 +552,11 @@ export function createLocalDriver({ seats, thinkTime = THINK_TIME, chat = [], rn
         kind: isHuman ? 'human' : 'bot',
         isHuman,
         role: isHuman && chosenRole ? chosenRole : randomRole(),
+        identity: identityBag ? identityBag[seatId] : null,
+        bonusCycles: isHuman && mods ? Number(mods.cycles) || 0 : 0,
+        bonusDraw: isHuman && mods ? Number(mods.draw) || 0 : 0,
+        bonusHand: isHuman && mods ? Number(mods.hand) || 0 : 0,
+        discount2: Boolean(isHuman && mods && mods.discount2),
         bits: [...INITIAL_BITS],
         hand: [],
         playArea: [],

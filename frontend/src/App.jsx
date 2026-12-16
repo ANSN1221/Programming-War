@@ -6,6 +6,7 @@ import GameSeat from './components/GameSeat.jsx';
 import CenterPanel from './components/CenterPanel.jsx';
 import HandArea from './components/HandArea.jsx';
 import GameOverlay from './components/GameOverlay.jsx';
+import RunModal from './components/RunModal.jsx';
 import RulesModal from './components/RulesModal.jsx';
 import BattleLogModal from './components/BattleLogModal.jsx';
 import GameGuide from './components/GameGuide.jsx';
@@ -16,7 +17,21 @@ import { createLocalDriver } from './drivers/localDriver.js';
 import { createRemoteDriver } from './drivers/remoteDriver.js';
 import { createFxEngine } from './fx/fxEngine.js';
 import { SFX } from './fx/sound.js';
-import { CARD_TYPES, ROLE_KEYS, ROLES, SPEED_OPTIONS, THINK_TIME, THINK_TIME_OPTIONS, isAttackCard, normalizeRole } from './game/constants.js';
+import {
+  CARD_TYPES,
+  ROLE_KEYS,
+  ROLES,
+  RUN_STAGES,
+  SPEED_OPTIONS,
+  THINK_TIME,
+  THINK_TIME_OPTIONS,
+  applyRunUpgrade,
+  emptyRunMods,
+  isAttackCard,
+  normalizeRole,
+  rollRunUpgrades,
+  runModsSummary,
+} from './game/constants.js';
 import { previewCardEffect } from './game/logic.js';
 import { AI_LEVELS, AI_LEVEL_LABELS, loadAiLevel, saveAiLevel } from './game/ai.js';
 import { loadStats, recordResult, saveStats } from './game/stats.js';
@@ -140,6 +155,8 @@ export default function App() {
   const [battleLog, setBattleLog] = useState([]);
   const [showLog, setShowLog] = useState(false);
   const logSeqRef = useRef(0);
+  // 刷机模式（单机肉鸽）：null 表示不在刷机模式
+  const [run, setRun] = useState(null);
 
   // 菜单页也保持连接，用于实时展示三个固定房间的等待玩家与满员状态；匹配/联网对局期间继续复用
   const lobby = useLobbyChat(
@@ -398,10 +415,57 @@ export default function App() {
     driver?.destroy();
     setDriver(null);
     setIsOnlineGame(false);
+    setRun(null);
     setPhase('menu');
     setRoomSize(null);
     setSeats([]);
     resetBattleLog();
+  }
+
+  /* ===== 刷机模式（单机肉鸽 5 关） ===== */
+  function beginRunStage(stageIndex, mods, runRole) {
+    const stage = RUN_STAGES[stageIndex];
+    const finalName = normalizeName(playerName) || playerName;
+    const baseSeats = createSeats(stage.size, finalName);
+    const botSeats = fillWithBots(baseSeats);
+    const localDriver = createLocalDriver({
+      seats: botSeats,
+      thinkTime,
+      chat: [],
+      aiLevel: stage.aiLevel,
+      speed,
+      role: runRole,
+      mods,
+    });
+    localDriver.start();
+    fxSeenRef.current = createFxSeen();
+    resultRecordedRef.current = false;
+    resetBattleLog();
+    setPlayerName(finalName);
+    setRoomSize(stage.size);
+    setSeats(botSeats);
+    setIsOnlineGame(false);
+    setDriver(localDriver);
+    setRun({ active: true, stageIndex, mods, role: runRole, status: 'playing', choices: [] });
+    setPhase('game');
+  }
+
+  function handleStartRun() {
+    SFX.resume();
+    SFX.click();
+    beginRunStage(0, emptyRunMods(), normalizeRole(role) || 'random');
+  }
+
+  function handlePickRunUpgrade(key) {
+    SFX.click();
+    if (!run) return;
+    beginRunStage(run.stageIndex + 1, applyRunUpgrade(run.mods, key), run.role);
+  }
+
+  function handleRestartRun() {
+    SFX.resume();
+    SFX.click();
+    beginRunStage(0, emptyRunMods(), run?.role || normalizeRole(role) || 'random');
   }
 
   function handleRestart() {
@@ -465,6 +529,21 @@ export default function App() {
     setBattleLog([]);
     setShowLog(false);
   }
+
+  /* 刷机模式：本关分出胜负后进入 插件三选一 / 失败 / 通关 */
+  useEffect(() => {
+    if (!run || !run.active || run.status !== 'playing') return;
+    if (phase !== 'game' || !snapshot || snapshot.phase !== 'over' || !snapshot.result) return;
+    const won = snapshot.result.outcome === 'win';
+    const last = run.stageIndex >= RUN_STAGES.length - 1;
+    if (!won) {
+      setRun(prev => (prev ? { ...prev, status: 'lost' } : prev));
+    } else if (last) {
+      setRun(prev => (prev ? { ...prev, status: 'won' } : prev));
+    } else {
+      setRun(prev => (prev ? { ...prev, status: 'reward', choices: rollRunUpgrades(prev.mods) } : prev));
+    }
+  }, [phase, snapshot, run]);
 
   /* 对局结束：把本局结果记入本地战绩（每局只记一次；再来一局/退出重进会重置标记） */
   useEffect(() => {
@@ -629,6 +708,7 @@ export default function App() {
           onOpenRules={handleOpenRules}
           theme={theme}
           onCycleTheme={handleCycleTheme}
+          onStartRun={handleStartRun}
           stats={stats}
         />
       )}
@@ -734,6 +814,11 @@ export default function App() {
             {phase === 'game' && snapshot && driver && (
               <>
                 <Hud mode="game" snapshot={snapshot} />
+                {run && run.active && (
+                  <div className="run-banner" role="status">
+                    🛠 刷机模式 · 第 {Math.min(run.stageIndex + 1, RUN_STAGES.length)}/{RUN_STAGES.length} 关「{RUN_STAGES[Math.min(run.stageIndex, RUN_STAGES.length - 1)].name}」 · 插件：{runModsSummary(run.mods)}
+                  </div>
+                )}
 
                 <div className="table">
                   {snapshot.players.map(player => (
@@ -754,13 +839,15 @@ export default function App() {
                     <div className="round-notice" role="status">{snapshot.roundNotice}</div>
                   )}
                   <CenterPanel snapshot={snapshot} />
-                  <GameOverlay
-                    snapshot={snapshot}
-                    canRestart={!isOnlineGame}
-                    onRestart={handleRestart}
-                    onExit={handleBackToMenu}
-                    stats={stats}
-                  />
+                  {!(run && run.active) && (
+                    <GameOverlay
+                      snapshot={snapshot}
+                      canRestart={!isOnlineGame}
+                      onRestart={handleRestart}
+                      onExit={handleBackToMenu}
+                      stats={stats}
+                    />
+                  )}
                 </div>
 
                 <HandArea snapshot={snapshot} onSelectCard={handleSelectCard} theme={theme} />
@@ -841,6 +928,12 @@ export default function App() {
         </div>
       )}
 
+      <RunModal
+        run={run}
+        onPickUpgrade={handlePickRunUpgrade}
+        onRestartRun={handleRestartRun}
+        onExit={handleBackToMenu}
+      />
       {showRules && <RulesModal onClose={handleCloseRules} firstTime={!guideSeen} />}
       {showLog && <BattleLogModal entries={battleLog} onClose={handleCloseLog} />}
     </div>

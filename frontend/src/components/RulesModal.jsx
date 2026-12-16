@@ -1,4 +1,4 @@
-import { CARD_TYPES, ROLES } from '../game/constants.js';
+import { CARD_TYPES, IDENTITIES, ROLES } from '../game/constants.js';
 
 const LAMPS = [
   { bit: '1', value: 8 },
@@ -86,6 +86,35 @@ export default function RulesModal({ onClose, firstTime = false }) {
               </div>
             ))}
           </div>
+        </section>
+
+        <section className="rules-section">
+          <div className="rules-h">🕵️ 4 人身份暗牌局（4 人房自动开启）</div>
+          <p className="rules-text">
+            4 人房里每人会偷偷拿到一个身份（只有自己能看到，其他人只能靠谁打谁来猜）；
+            2~3 人房和刷机模式仍是经典混战。身份只看「谁赢」，出牌规则完全一样：
+          </p>
+          <div className="rules-roles">
+            {Object.values(IDENTITIES).map(role => (
+              <div key={role.key} className="rules-role">
+                <b>{role.emoji} {role.name}</b>：{role.desc}
+              </div>
+            ))}
+          </div>
+          <p className="rules-text">
+            🧠 + 🧵 主进程阵营（主进程、内核线程）vs 🦠 病毒 vs 🐴 木马（内奸）：
+            主进程被淘汰时，如果场上只剩木马一人则木马赢，否则病毒阵营赢；主进程活着并清掉病毒和木马，主进程阵营赢。
+            棋局结束后所有身份公开，战报和结算面板会列出每个人的身份。
+          </p>
+        </section>
+
+        <section className="rules-section">
+          <div className="rules-h">🛠 单机刷机模式（肉鸽 5 关）</div>
+          <p className="rules-text">
+            从主菜单点「🛠 刷机模式」进入：连续打 5 关，机器人一关比一关强，最后一关是 4 人身份暗牌局。
+            每过一关可以从 3 个插件里选 1 个装到自己身上（⚡ 周期 +1、每回合多摸 1 张、手牌上限 +2、2 费牌变 1 费），
+            本轮一直生效；输了就整轮重来，通关 5 关就是刷机成功。
+          </p>
         </section>
 
         <section className="rules-section">

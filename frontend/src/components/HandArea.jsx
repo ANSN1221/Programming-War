@@ -1,4 +1,4 @@
-import { CARD_TYPES, CLOCK_CYCLES, MAX_PLAY, ROLES } from '../game/constants.js';
+import { CARD_TYPES, CLOCK_CYCLES, IDENTITIES, MAX_PLAY, ROLES } from '../game/constants.js';
 import { cardCost, cyclesLeft, cyclesMax } from '../game/logic.js';
 import { Icon } from '../theme/Icon.jsx';
 
@@ -6,8 +6,9 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
   const me = snapshot.players.find(player => player.seatId === snapshot.mySeatId);
   const areaFull = me ? me.playArea.length >= MAX_PLAY : false;
   const left = me ? cyclesLeft(me) : 0;
-  const maxCycles = me ? cyclesMax(me.role) : CLOCK_CYCLES;
+  const maxCycles = me ? cyclesMax(me.role, me.bonusCycles || 0) : CLOCK_CYCLES;
   const roleInfo = me ? ROLES[me.role] : null;
+  const identityInfo = me ? IDENTITIES[me.identity] : null;
   const canSelect = Boolean(me && me.alive && snapshot.phase === 'plan' && !areaFull && left > 0);
 
   let body;
@@ -23,7 +24,7 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
         {snapshot.myHand.map((cardKey, index) => {
           const type = CARD_TYPES[cardKey];
           const selected = snapshot.selectedCardIndex === index;
-          const cost = cardCost(cardKey, me?.role);
+          const cost = cardCost(cardKey, me?.role, me?.discount2);
           const affordable = cost <= left;
           const classes = ['card'];
           if (selected) classes.push('selected');
@@ -66,6 +67,9 @@ export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) 
           )}
           {roleInfo && (
             <span className="hl-role" title={roleInfo.tip}> · 💻 你：{roleInfo.emoji} {roleInfo.name} —— {roleInfo.desc}</span>
+          )}
+          {identityInfo && (
+            <span className={`hl-identity identity-${identityInfo.key}`} title={identityInfo.desc}> · 🕵️ 你的身份：{identityInfo.emoji} {identityInfo.name} —— {identityInfo.desc}</span>
           )}
         </span>
       </div>

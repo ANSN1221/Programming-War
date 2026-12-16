@@ -26,7 +26,7 @@ export default function Hud({ mode, roomSize, readyCount, total, snapshot }) {
         {waiting ? (
           <>🏠 <b>{snapshot.roomSize}</b> 人房</>
         ) : (
-          <>🏁 第 <b>{snapshot.round}</b> 回合</>
+          <>🏁 第 <b>{snapshot.round}</b> 回合{snapshot.mode === 'identity' ? ' · 🕵️ 身份局' : ''}</>
         )}
       </div>
       <div className="hud-item phase">{phaseText}</div>

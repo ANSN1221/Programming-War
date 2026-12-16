@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -47,6 +48,72 @@ const (
 )
 
 var roleKeys = []string{roleASM, roleC, rolePython, roleJavaScript, roleSQL, roleHaskell}
+
+// 4 人身份暗牌局：主进程/内核线程一队，病毒一队，木马（内奸）单独一队。
+const (
+	identityRoot   = "root"
+	identityThread = "thread"
+	identityVirus  = "virus"
+	identityTrojan = "trojan"
+	modeClassic    = "classic"
+	modeIdentity   = "identity"
+)
+
+var identityKeys = []string{identityRoot, identityThread, identityVirus, identityTrojan}
+
+// identityCamp 把身份归到阵营：主进程与内核线程同属 root 阵营；病毒、木马各自一队。
+func identityCamp(identity string) string {
+	switch identity {
+	case identityRoot, identityThread:
+		return identityRoot
+	case identityVirus:
+		return identityVirus
+	case identityTrojan:
+		return identityTrojan
+	}
+	return ""
+}
+
+// evaluateIdentityWinner 返回身份局胜方阵营 key；尚未分出胜负时返回空串。
+// 规则：主进程活着且病毒、木马都出局 → 主进程阵营胜；
+// 主进程出局后，场上只剩木马一人 → 木马单独胜，否则病毒阵营胜。
+func evaluateIdentityWinner(players []*gamePlayer) string {
+	alive := func(p *gamePlayer) bool { return p != nil && p.Alive && !p.Left }
+	hasRoot, hasVirus, hasTrojan := false, false, false
+	rootAlive, virusAlive, trojanAlive := false, false, false
+	for _, p := range players {
+		if p == nil {
+			continue
+		}
+		switch p.Identity {
+		case identityRoot:
+			hasRoot = true
+			rootAlive = alive(p)
+		case identityThread:
+			// 内核线程与主进程同阵营，不单独计入胜方条件
+		case identityVirus:
+			hasVirus = true
+			virusAlive = virusAlive || alive(p)
+		case identityTrojan:
+			hasTrojan = true
+			trojanAlive = trojanAlive || alive(p)
+		}
+	}
+	if !hasRoot || !hasVirus || !hasTrojan {
+		return ""
+	}
+	if rootAlive {
+		if !virusAlive && !trojanAlive {
+			return identityRoot
+		}
+		return ""
+	}
+	// 主进程已出局：场上只剩木马一人则木马胜，否则病毒阵营胜
+	if trojanAlive && !virusAlive {
+		return identityTrojan
+	}
+	return identityVirus
+}
 
 // cardCost 按角色算费用：SQL 的重设卡、倒置卡 0 费。
 func cardCost(card string, role string) int {
@@ -109,6 +176,7 @@ type gamePlayer struct {
 	Shield   bool   // ⛔ 断点护盾：本回合第一次受到伤害时抵消
 	Loop     bool   // 🔂 死循环标记：下回合开始按最低位（奇数血）判定是否跳过摸牌
 	Role     string // 程序语言角色（被动技能）
+	Identity string // 身份暗牌局身份（仅 4 人身份局有值）
 }
 
 // Game 是一个房间的服务端权威对局状态：发牌、出牌、倒计时、逐张结算都在服务端完成，
@@ -123,6 +191,7 @@ type Game struct {
 	CurrentExec *ExecView
 	LastEffect  string
 	RoundNotice string
+	Mode        string // classic | identity
 	uidCounter  int64
 	wake        chan struct{}
 	Closed      bool
@@ -133,7 +202,21 @@ func newGame(room *Room) *Game {
 		Players: make([]*gamePlayer, len(room.Seats)),
 		Phase:   phasePlan,
 		wake:    make(chan struct{}, 1),
+		Mode:    modeClassic,
 	}
+	seatCount := 0
+	for _, member := range room.Seats {
+		if member != nil {
+			seatCount++
+		}
+	}
+	var identityBag []string
+	if seatCount == 4 {
+		g.Mode = modeIdentity
+		identityBag = append([]string(nil), identityKeys...)
+		rand.Shuffle(len(identityBag), func(i, j int) { identityBag[i], identityBag[j] = identityBag[j], identityBag[i] })
+	}
+	identityIdx := 0
 	for seatID, member := range room.Seats {
 		if member == nil {
 			continue
@@ -150,8 +233,20 @@ func newGame(room *Room) *Game {
 			Alive:  true,
 			Role:   roleKeys[rand.Intn(len(roleKeys))],
 		}
+		if identityBag != nil {
+			g.Players[seatID].Identity = identityBag[identityIdx]
+			identityIdx++
+		}
 	}
 	return g
+}
+
+// endedLocked 判断对局是否已经分出胜负（经典混战看存活人数，身份局看身份胜方）。
+func (g *Game) endedLocked() bool {
+	if g.Mode == modeIdentity {
+		return evaluateIdentityWinner(g.Players) != ""
+	}
+	return g.aliveCount() <= 1
 }
 
 /* ===== 基础查询 ===== */
@@ -316,7 +411,7 @@ func (h *Hub) runPlan(room *Room, g *Game) bool {
 				h.mu.Unlock()
 				continue
 			}
-			if g.aliveCount() <= 1 {
+			if g.endedLocked() {
 				h.finishGameLocked(room, g)
 				h.mu.Unlock()
 				return false
@@ -339,7 +434,7 @@ func (h *Hub) runResolve(room *Room, g *Game) bool {
 		h.mu.Unlock()
 		return false
 	}
-	if g.aliveCount() <= 1 {
+	if g.endedLocked() {
 		h.finishGameLocked(room, g)
 		h.mu.Unlock()
 		return false
@@ -416,7 +511,7 @@ func (h *Hub) runResolve(room *Room, g *Game) bool {
 			h.mu.Unlock()
 			return false
 		}
-		if g.aliveCount() <= 1 {
+		if g.endedLocked() {
 			h.finishGameLocked(room, g)
 			h.mu.Unlock()
 			return false
@@ -565,6 +660,7 @@ func (h *Hub) resolveNow(c *Client) error {
 func (g *Game) stateFor(seatID int) *GameStateView {
 	state := &GameStateView{
 		RoomSize:    len(g.Players),
+		Mode:        g.modeOrDefault(),
 		MySeatID:    seatID,
 		Phase:       g.Phase,
 		Round:       g.Round,
@@ -602,20 +698,61 @@ func (g *Game) stateFor(seatID int) *GameStateView {
 			Shield:    p.Shield,
 			Loop:      p.Loop,
 			Role:      p.Role,
+			Identity:  identityForView(p, seatID, g.Phase),
 		})
 		if p.SeatID == seatID {
 			state.MyHand = append(state.MyHand, p.Hand...)
 		}
 	}
 	if g.Phase == phaseOver {
-		outcome := "lose"
-		me := g.Players[seatID]
-		if me != nil && me.Alive && !me.Left && g.aliveCount() == 1 {
-			outcome = "win"
-		}
-		state.Result = &GameResultView{Outcome: outcome, Round: g.Round}
+		state.Result = g.resultFor(seatID)
 	}
 	return state
+}
+
+func (g *Game) modeOrDefault() string {
+	if g.Mode == modeIdentity {
+		return modeIdentity
+	}
+	return modeClassic
+}
+
+// identityForView：身份只给本人看；对局结束后全员公开。
+func identityForView(p *gamePlayer, viewerSeatID int, phase string) string {
+	if p.Identity == "" {
+		return ""
+	}
+	if p.SeatID == viewerSeatID || phase == phaseOver {
+		return p.Identity
+	}
+	return ""
+}
+
+func (g *Game) resultFor(seatID int) *GameResultView {
+	me := g.Players[seatID]
+	res := &GameResultView{Outcome: "lose", Round: g.Round, Mode: g.modeOrDefault()}
+	if g.Mode == modeIdentity {
+		winner := evaluateIdentityWinner(g.Players)
+		res.Winner = winner
+		if me != nil {
+			res.MyIdentity = me.Identity
+			if winner != "" && identityCamp(me.Identity) == winner {
+				res.Outcome = "win"
+			}
+		}
+		ids := make(map[string]string, len(g.Players))
+		for _, p := range g.Players {
+			if p != nil && p.Identity != "" {
+				ids[strconv.Itoa(p.SeatID)] = p.Identity
+			}
+		}
+		res.Identities = ids
+		return res
+	}
+	if me != nil && me.Alive && !me.Left && g.aliveCount() == 1 {
+		res.Outcome = "win"
+	}
+	return res
 }
 
 // broadcastGameLocked 给每个在线玩家各发一份自己的快照。调用方需持有 Hub.mu。

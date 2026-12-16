@@ -2764,3 +2764,23 @@ button {
 }
 .rules-roles { display: grid; gap: 6px; margin-top: 8px; }
 .rules-role { font-size: 13px; line-height: 1.6; color: #e2e8f0; }
+
+/* ===== P3：身份暗牌局 / 刷机模式 ===== */
+.tag-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.identity-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #e8eefc; }
+.identity-tag.identity-root { background: rgba(64,160,255,.22); color: #b8dcff; }
+.identity-tag.identity-thread { background: rgba(90,220,180,.2); color: #b6f5e0; }
+.identity-tag.identity-virus { background: rgba(255,90,110,.22); color: #ffc2c9; }
+.identity-tag.identity-trojan { background: rgba(200,140,255,.22); color: #e7d2ff; }
+.hl-identity { color: #cfe0ff; font-weight: 600; }
+.overlay-roles { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 10px 0 6px; }
+.overlay-role { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); }
+.run-banner { margin: 0 0 8px; padding: 6px 12px; border-radius: 10px; background: linear-gradient(90deg, rgba(120,90,255,.25), rgba(60,170,255,.18)); border: 1px solid rgba(150,170,255,.35); font-size: 13px; color: #e8ecff; text-align: center; }
+.run-card { max-width: 560px; }
+.run-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 12px 0; }
+.run-choice { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(150,170,255,.4); background: rgba(30,40,70,.7); color: #eef2ff; cursor: pointer; text-align: left; transition: transform .12s ease, border-color .12s ease; }
+.run-choice:hover { transform: translateY(-2px); border-color: #9db8ff; }
+.run-choice-name { font-weight: 700; font-size: 14px; }
+.run-choice-desc { font-size: 12px; opacity: .85; line-height: 1.45; }
+.run-choice-stack { font-size: 11px; color: #ffd479; }
+.menu-run-btn { border-color: rgba(150,170,255,.5) !important; }

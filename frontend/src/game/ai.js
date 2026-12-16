@@ -48,7 +48,8 @@ export function bitScore(bits) {
   return bits.reduce((sum, bit, index) => sum + (bit ? (1 << index) : 0), 0);
 }
 
-export function evaluateFor(players, myId) {
+/* teamIds：身份局里的队友座位集合（队友的血量也算进自己的“阵营分”，不会误伤队友） */
+export function evaluateFor(players, myId, teamIds = null) {
   const me = players[myId];
   let score = me && me.alive ? bitScore(me.bits) * 1.15 : -1000;
   if (me && me.alive) {
@@ -57,6 +58,11 @@ export function evaluateFor(players, myId) {
   }
   for (const player of players) {
     if (player.seatId === myId) continue;
+    const isTeammate = Boolean(teamIds && teamIds.has(player.seatId));
+    if (isTeammate) {
+      if (player.alive) score += bitScore(player.bits) * 0.85;
+      continue;
+    }
     if (!player.alive) {
       score += 30;
       continue;
@@ -73,26 +79,26 @@ function clonePlayers(players) {
 }
 
 /* 打出一张牌后的平均得分：倒置卡取两种翻转结果的平均；复制卡按上一张打过的牌评估 */
-function scoreCard(sim, myId, cardKey, lastPicked, rng) {
+function scoreCard(sim, myId, cardKey, lastPicked, rng, teamIds = null) {
   if (cardKey === 'flip') {
-    const a = evaluateFor(applyCard(sim, myId, 'flip', () => 0.1).players, myId);
-    const b = evaluateFor(applyCard(sim, myId, 'flip', () => 0.9).players, myId);
+    const a = evaluateFor(applyCard(sim, myId, 'flip', () => 0.1).players, myId, teamIds);
+    const b = evaluateFor(applyCard(sim, myId, 'flip', () => 0.9).players, myId, teamIds);
     return (a + b) / 2;
   }
   if (cardKey === 'copy') {
-    if (!lastPicked) return evaluateFor(sim, myId);
-    return scoreCard(sim, myId, lastPicked, null, rng);
+    if (!lastPicked) return evaluateFor(sim, myId, teamIds);
+    return scoreCard(sim, myId, lastPicked, null, rng, teamIds);
   }
-  return evaluateFor(applyCard(sim, myId, cardKey, rng).players, myId);
+  return evaluateFor(applyCard(sim, myId, cardKey, rng).players, myId, teamIds);
 }
 
-function bestFollowUp(sim, myId, hand, lastPicked, budgetLeft, rng, role) {
-  let best = evaluateFor(sim, myId);
+function bestFollowUp(sim, myId, hand, lastPicked, budgetLeft, rng, role, discount2, teamIds) {
+  let best = evaluateFor(sim, myId, teamIds);
   for (let i = 0; i < hand.length; i++) {
     const card = hand[i];
-    if (cardCost(card, role) > budgetLeft) continue;
+    if (cardCost(card, role, discount2) > budgetLeft) continue;
     if (card === 'copy' && !lastPicked) continue;
-    best = Math.max(best, scoreCard(sim, myId, card, lastPicked, rng));
+    best = Math.max(best, scoreCard(sim, myId, card, lastPicked, rng, teamIds));
   }
   return best;
 }
@@ -102,7 +108,7 @@ function bestFollowUp(sim, myId, hand, lastPicked, budgetLeft, rng, role) {
  * 不修改入参 player.hand / player.playArea，由调用方按返回的 key 从手牌里取走并插入。
  * 选牌同时遵守两个上限：每回合最多 5 张、时钟周期总费用不超过 cyclesLeft(player)。
  */
-export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng = Math.random, maxPlay = MAX_PLAY } = {}) {
+export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng = Math.random, maxPlay = MAX_PLAY, teamIds = null } = {}) {
   if (!player || !player.alive) return [];
   const lvl = normalizeAiLevel(level);
   const areaLeft = Math.min(maxPlay, MAX_PLAY - (player.playArea ? player.playArea.length : 0));
@@ -119,12 +125,12 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
     const hand = [...player.hand];
     const picked = [];
     for (let k = 0; k < count && hand.length > 0; k++) {
-      const affordable = hand.map((card, idx) => (cardCost(card, player.role) <= budgetLeft ? idx : -1)).filter(idx => idx >= 0);
+      const affordable = hand.map((card, idx) => (cardCost(card, player.role, Boolean(player.discount2)) <= budgetLeft ? idx : -1)).filter(idx => idx >= 0);
       if (affordable.length === 0) break;
       const idx = affordable[Math.floor(rng() * affordable.length)];
       const [card] = hand.splice(idx, 1);
       picked.push(card);
-      budgetLeft -= cardCost(card, player.role);
+      budgetLeft -= cardCost(card, player.role, Boolean(player.discount2));
     }
     return picked;
   }
@@ -136,22 +142,22 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
   let lastPicked = null;
 
   for (let step = 0; step < count && hand.length > 0; step++) {
-    const baseline = evaluateFor(sim, myId);
+    const baseline = evaluateFor(sim, myId, teamIds);
     let bestIndex = -1;
     let bestValue = -Infinity;
     for (let i = 0; i < hand.length; i++) {
       const card = hand[i];
-      const cost = cardCost(card, player.role);
+      const cost = cardCost(card, player.role, Boolean(player.discount2));
       if (cost > budgetLeft) continue;
       if (card === 'copy' && !lastPicked) continue;
-      let value = scoreCard(sim, myId, card, lastPicked, rng);
+      let value = scoreCard(sim, myId, card, lastPicked, rng, teamIds);
 
       if (lvl === 'hard' && step + 1 < count && hand.length > 1) {
         // 多看一步：第一张 + 剩余手牌（且在周期预算内）里最好的一张
         const afterFirst = applyCard(sim, myId, card, rng, lastPicked).players;
         const rest = hand.filter((_, k) => k !== i);
         const nextLast = card === 'copy' ? lastPicked : card;
-        const second = bestFollowUp(afterFirst, myId, rest, nextLast, budgetLeft - cost, rng, player.role);
+        const second = bestFollowUp(afterFirst, myId, rest, nextLast, budgetLeft - cost, rng, player.role, Boolean(player.discount2), teamIds);
         value = value * 0.4 + second * 0.6;
       } else if (lvl === 'normal') {
         // 普通难度加一点随机抖动，避免每局完全一样的出牌
@@ -170,7 +176,7 @@ export function chooseAiPlays({ player, players, level = DEFAULT_AI_LEVEL, rng =
 
     const [card] = hand.splice(bestIndex, 1);
     picked.push(card);
-    budgetLeft -= cardCost(card, player.role);
+    budgetLeft -= cardCost(card, player.role, Boolean(player.discount2));
     sim = applyCard(sim, myId, card, rng, lastPicked).players;
     if (card !== 'copy') lastPicked = card;
   }

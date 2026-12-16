@@ -37,32 +37,37 @@ export function prevAliveSeat(players, seatId) {
 
 /* ===== 时钟周期（每回合 3 个，按卡费扣） ===== */
 
-/* 角色被动：汇编 ASM 每回合 4 个周期，其余 3 个 */
-export function cyclesMax(role) {
-  return role === 'asm' ? CLOCK_CYCLES + 1 : CLOCK_CYCLES;
+/* 角色被动：汇编 ASM 每回合 4 个周期，其余 3 个；bonus 是刷机模式的插件加成 */
+export function cyclesMax(role, bonus = 0) {
+  return (role === 'asm' ? CLOCK_CYCLES + 1 : CLOCK_CYCLES) + (bonus || 0);
 }
 
-/* 角色被动：SQL 的重设卡、倒置卡 0 费 */
-export function cardCost(cardKey, role) {
+/* 角色被动：SQL 的重设卡、倒置卡 0 费；discount2 是刷机模式「精简指令集」：2 费牌减 1 费 */
+export function cardCost(cardKey, role, discount2 = false) {
   if (role === 'sql' && (cardKey === 'reset' || cardKey === 'flip')) return 0;
-  return CARD_TYPES[cardKey]?.cost ?? 1;
+  let cost = CARD_TYPES[cardKey]?.cost ?? 1;
+  if (discount2 && cost >= 2) cost -= 1;
+  return cost;
 }
 
 export function cyclesUsed(player) {
-  return (player?.playArea || []).reduce((sum, item) => sum + cardCost(item.card, player.role), 0);
+  return (player?.playArea || []).reduce(
+    (sum, item) => sum + cardCost(item.card, player.role, Boolean(player.discount2)),
+    0,
+  );
 }
 
 export function cyclesLeft(player) {
-  return Math.max(0, cyclesMax(player?.role) - cyclesUsed(player));
+  return Math.max(0, cyclesMax(player?.role, player?.bonusCycles || 0) - cyclesUsed(player));
 }
 
-/* 角色被动：Python 每回合摸 4 张；Haskell 手牌上限 10 张 */
-export function drawCount(role) {
-  return DRAW_PER_ROUND + (role === 'python' ? 1 : 0);
+/* 角色被动：Python 每回合摸 4 张；Haskell 手牌上限 10 张；bonus 是刷机模式的插件加成 */
+export function drawCount(role, bonus = 0) {
+  return DRAW_PER_ROUND + (role === 'python' ? 1 : 0) + (bonus || 0);
 }
 
-export function handCap(role) {
-  return MAX_HAND + (role === 'haskell' ? 2 : 0);
+export function handCap(role, bonus = 0) {
+  return MAX_HAND + (role === 'haskell' ? 2 : 0) + (bonus || 0);
 }
 
 /* 复制卡：找自己出牌区里上一张「非复制」的牌（连续多张复制都指向同一张源头牌），没有则返回 null */
@@ -430,5 +435,29 @@ export function previewCardEffect(players, ownerId, cardKey) {
     };
   }
 
+  return null;
+}
+
+/*
+ * 4 人身份局胜负判定：返回 'root' | 'virus' | 'trojan'，还没分出胜负返回 null。
+ *   - 主进程活着：病毒和木马都出局 → 主进程阵营胜（主进程 + 内核线程）
+ *   - 主进程出局：只剩木马一人 → 木马胜；否则病毒阵营胜
+ */
+export function evaluateIdentityWinner(players) {
+  if (!players || players.length !== 4 || !players.every(p => p.identity)) return null;
+  const alive = players.filter(p => p.alive);
+  const rootAlive = alive.some(p => p.identity === 'root');
+  if (rootAlive) {
+    const threatAlive = alive.some(p => p.identity === 'virus' || p.identity === 'trojan');
+    return threatAlive ? null : 'root';
+  }
+  if (alive.length === 1 && alive[0].identity === 'trojan') return 'trojan';
+  return 'virus';
+}
+
+export function identityCamp(identity) {
+  if (identity === 'virus') return 'virus';
+  if (identity === 'trojan') return 'trojan';
+  if (identity === 'root' || identity === 'thread') return 'root';
   return null;
 }

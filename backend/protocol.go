@@ -105,18 +105,24 @@ type GamePlayerView struct {
 	Ready     bool             `json:"ready"`
 	Shield    bool             `json:"shield"` // ⛔ 断点护盾生效中
 	Loop      bool             `json:"loop"`   // 🔂 身上有死循环待判定
-	Role      string           `json:"role"`   // 程序语言角色 key（被动技能）
+	Role      string           `json:"role"`               // 程序语言角色 key（被动技能）
+	Identity  string           `json:"identity,omitempty"` // 身份局身份：仅本人可见，结束时全员公开
 }
 
 // GameResultView 是对局结束时的个人结果：outcome 为 win 或 lose。
 type GameResultView struct {
-	Outcome string `json:"outcome"`
-	Round   int    `json:"round"`
+	Outcome    string            `json:"outcome"`
+	Round      int               `json:"round"`
+	Mode       string            `json:"mode,omitempty"`
+	Winner     string            `json:"winner,omitempty"`     // 身份局胜方阵营 key
+	MyIdentity string            `json:"myIdentity,omitempty"` // 身份局：自己的身份
+	Identities map[string]string `json:"identities,omitempty"` // 身份局：结束时公开的座位→身份
 }
 
 // GameStateView 是 game_state 消息里下发给单个玩家的对局快照，字段与前端驱动快照对齐。
 type GameStateView struct {
 	RoomSize    int              `json:"roomSize"`
+	Mode        string           `json:"mode"` // classic | identity
 	MySeatID    int              `json:"mySeatId"`
 	Phase       string           `json:"phase"` // plan | resolve | over
 	Round       int              `json:"round"`
