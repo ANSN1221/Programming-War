@@ -96,4 +96,12 @@ go run .              # 默认监听 :8080；可用 -addr 127.0.0.1:9000 或环�
   - 服务端默认昵称为 `玩家` + 随机五位数字；单条聊天最多 80 字；昵称空白或超过 12 字会返回 `error`；非法出牌操作（非规划阶段、手牌序号越界、出牌区已满等）同样返回 `error`。
 - 当前范围：单机与联网对局均已跑通（发牌、规划倒计时、出牌/收回、立即结算、逐张结算、淘汰与胜负），并支持对局中断线 20 秒内自动重连恢复。联网对局结束后暂不支持原地再来一局。
 - 开发时在 `frontend/vite.config.js` 增加 `/api` 代理即可联调后续 REST 接口。
-- 第三方组件与许可证见 `THIRD_PARTY_NOTICES.md`（gorilla/websocket 与 golang.org/x/time 为 BSD-3-Clause，React 为 MIT）。仓库自身暂未附带 LICENSE 文件，对外复用前请先与仓库所有者确认。
+- 第三方组件与许可证见 `THIRD_PARTY_NOTICES.md`（gorilla/websocket 与 golang.org/x/time 为 BSD-3-Clause，React 为 MIT）。
+- 仓库自身恢复为 MIT 许可证（`LICENSE`，Copyright (c) 2026 ANSN，自 main 分支历史提交取回）。
+
+## 主题、图标与新手引导
+
+- **三套主题**（自 main 分支旧版恢复，存 `localStorage['bw_theme']`）：经典牌桌（默认）、代码终端、液态玻璃。主菜单与对局底部都有「🎨 主题」按钮，点一下循环切换；样式在 `frontend/src/theme/themes.css`，挂载在 `body.theme-classic / theme-glass / theme-code` 上。
+- **38 枚 SVG 图标**（`frontend/src/theme/icons.js`，自旧版 `icons.js` 恢复）：运行时由 `<IconSprite />` 注入一次，用 `<Icon name="..." />` 引用；代码终端主题下手牌、出牌区会显示为线框图标。
+- **新手引导**：首次打开页面会自动弹出「30 秒上手」玩法说明（灯泡 = 血、四张牌的大白话与使用时机、一回合怎么打、新手小抄），看完记 `localStorage['bw_guide_seen']`，之后从主菜单「📖 玩法说明（小白版）」或对局「📖 规则」回看。
+- 卡面文字改为白话短句；卡牌代码写法（`bits.set(zero, 1)` 一类）保留在结算面板与悬停提示里。

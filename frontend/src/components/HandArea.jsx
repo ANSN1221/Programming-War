@@ -1,6 +1,7 @@
 import { CARD_TYPES, MAX_PLAY } from '../game/constants.js';
+import { Icon } from '../theme/Icon.jsx';
 
-export default function HandArea({ snapshot, onSelectCard }) {
+export default function HandArea({ snapshot, onSelectCard, theme = 'classic' }) {
   const me = snapshot.players.find(player => player.seatId === snapshot.mySeatId);
   const areaFull = me ? me.playArea.length >= MAX_PLAY : false;
   const canSelect = Boolean(me && me.alive && snapshot.phase === 'plan' && !areaFull);
@@ -30,10 +31,15 @@ export default function HandArea({ snapshot, onSelectCard }) {
               style={{ background: type.bg }}
               disabled={!canSelect}
               onClick={() => onSelectCard(index)}
+              title={`${type.name}：${type.plain}\n代码写法：${type.desc}\n什么时候用：${type.tip}`}
             >
-              <span className="card-emoji">{type.emoji}</span>
+              {theme === 'code' ? (
+                <Icon name={type.icon} className="card-emoji" />
+              ) : (
+                <span className="card-emoji">{type.emoji}</span>
+              )}
               <span className="card-name">{type.name}</span>
-              <span className="card-desc">{type.desc}</span>
+              <span className="card-desc">{type.plain}</span>
             </button>
           );
         })}
@@ -46,8 +52,8 @@ export default function HandArea({ snapshot, onSelectCard }) {
       <div className="hand-label">
         🎴 你的手牌
         <span className="hl-sub">
-          {' '}—— 点选卡牌后点出牌区「＋」插入（最多 <b>{MAX_PLAY}</b> 张）；已插入的牌
-          <b>点击即可收回</b>手牌
+          {' '}—— 先点一张牌，再点自己出牌区的「＋」插进去（一回合最多 <b>{MAX_PLAY}</b> 张）；插错了
+          点那张牌就<b>收回</b>
         </span>
       </div>
       {body}

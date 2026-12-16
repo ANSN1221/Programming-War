@@ -1,8 +1,17 @@
 import { useEffect, useState } from 'react';
 import { ROOMS } from '../rooms.js';
 import { NAME_MAX_LENGTH } from '../game/constants.js';
+import { THEME_LABELS } from '../theme/themes.js';
 
-export default function MainMenu({ playerName, rooms = [], onRename, onChooseRoom, onOpenRules }) {
+export default function MainMenu({
+  playerName,
+  rooms = [],
+  onRename,
+  onChooseRoom,
+  onOpenRules,
+  theme = 'classic',
+  onCycleTheme,
+}) {
   const [draft, setDraft] = useState(playerName);
 
   useEffect(() => {
@@ -74,9 +83,21 @@ export default function MainMenu({ playerName, rooms = [], onRename, onChooseRoo
           })}
         </div>
 
-        <button type="button" className="menu-rules-btn" onClick={onOpenRules}>
-          📖 玩法说明
-        </button>
+        <div className="menu-actions">
+          <button type="button" className="menu-rules-btn" onClick={onOpenRules}>
+            📖 玩法说明（小白版）
+          </button>
+          {onCycleTheme && (
+            <button
+              type="button"
+              className="menu-rules-btn"
+              onClick={onCycleTheme}
+              title="切换主题：经典牌桌 / 代码终端 / 液态玻璃"
+            >
+              🎨 主题：{THEME_LABELS[theme] || '经典牌桌'}
+            </button>
+          )}
+        </div>
 
         <p className="menu-foot">
           补齐机器人即由单机驱动开局 · 匹配真人后切换到联网驱动

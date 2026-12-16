@@ -7,6 +7,8 @@ import CenterPanel from './components/CenterPanel.jsx';
 import HandArea from './components/HandArea.jsx';
 import GameOverlay from './components/GameOverlay.jsx';
 import RulesModal from './components/RulesModal.jsx';
+import { IconSprite } from './theme/Icon.jsx';
+import { THEME_LABELS, NEXT_THEME, applyTheme, loadTheme, saveTheme } from './theme/themes.js';
 import ChatBox from './components/ChatBox.jsx';
 import { createLocalDriver } from './drivers/localDriver.js';
 import { createRemoteDriver } from './drivers/remoteDriver.js';
@@ -54,7 +56,17 @@ export default function App() {
   const [driver, setDriver] = useState(null);
   const [isOnlineGame, setIsOnlineGame] = useState(false);
   const [playerName, setPlayerName] = useState(createDefaultName);
-  const [showRules, setShowRules] = useState(false);
+  // 首次进入自动弹出「新手引导」（看完一次后记在 localStorage，之后只在菜单/对局里点按钮打开）
+  const [guideSeen, setGuideSeen] = useState(() => {
+    try {
+      return localStorage.getItem('bw_guide_seen') === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [showRules, setShowRules] = useState(() => !guideSeen);
+  // 三套主题：经典牌桌 / 液态玻璃 / 代码终端，存 localStorage['bw_theme']（与旧版一致）
+  const [theme, setTheme] = useState(loadTheme);
 
   // 菜单页也保持连接，用于实时展示三个固定房间的等待玩家与满员状态；匹配/联网对局期间继续复用
   const lobby = useLobbyChat(
@@ -314,7 +326,26 @@ export default function App() {
   function handleCloseRules() {
     SFX.click();
     setShowRules(false);
+    if (!guideSeen) {
+      setGuideSeen(true);
+      try {
+        localStorage.setItem('bw_guide_seen', '1');
+      } catch {
+        /* 隐私模式下忽略 */
+      }
+    }
   }
+
+  function handleCycleTheme() {
+    SFX.click();
+    setTheme(prev => NEXT_THEME[prev] || 'classic');
+  }
+
+  /* 主题类挂在 body 上（body.theme-classic / theme-glass / theme-code），并写入 localStorage */
+  useEffect(() => {
+    applyTheme(theme);
+    saveTheme(theme);
+  }, [theme]);
 
   /*
    * 聊天发送：
@@ -359,6 +390,7 @@ export default function App() {
 
   return (
     <div className={`app app--${phase}`}>
+      <IconSprite />
       {phase === 'menu' && (
         <MainMenu
           playerName={playerName}
@@ -366,6 +398,8 @@ export default function App() {
           onRename={handleRename}
           onChooseRoom={handleChooseRoom}
           onOpenRules={handleOpenRules}
+          theme={theme}
+          onCycleTheme={handleCycleTheme}
         />
       )}
 
@@ -451,7 +485,7 @@ export default function App() {
                   />
                 </div>
 
-                <HandArea snapshot={snapshot} onSelectCard={handleSelectCard} />
+                <HandArea snapshot={snapshot} onSelectCard={handleSelectCard} theme={theme} />
 
                 <div className="footer">
                   {snapshot.phase === 'plan' && (
@@ -461,6 +495,14 @@ export default function App() {
                   )}
                   <button type="button" className="btn" onClick={handleOpenRules}>
                     📖 规则
+                  </button>
+                  <button
+                    type="button"
+                    className="btn theme-btn"
+                    onClick={handleCycleTheme}
+                    title="切换主题：经典牌桌 / 代码终端 / 液态玻璃"
+                  >
+                    🎨 {THEME_LABELS[theme]}
                   </button>
                   {snapshot.phase !== 'over' && (
                     <button type="button" className="btn danger" onClick={handleBackToMenu}>
@@ -489,7 +531,7 @@ export default function App() {
         </div>
       )}
 
-      {showRules && <RulesModal onClose={handleCloseRules} />}
+      {showRules && <RulesModal onClose={handleCloseRules} firstTime={!guideSeen} />}
     </div>
   );
 }
