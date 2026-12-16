@@ -2788,3 +2788,221 @@ button {
 .run-choice-tag { align-self: flex-start; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(130, 160, 255, .22); border: 1px solid rgba(150, 170, 255, .45); color: #cdd8ff; }
 .run-affix { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; background: rgba(255, 196, 0, .14); border: 1px solid rgba(255, 196, 0, .35); color: #ffe08a; }
 .menu-run-btn { border-color: rgba(150,170,255,.5) !important; }
+
+/* ===== 手机 / 窄屏牌桌（≤720px）：座位走网格流式排布，中央倒计时单独占一行 =====
+   旧方案在窄屏上仍用 absolute 把 4 个座位和中央倒计时叠在牌桌正中，手机上会互相遮挡、看不清，
+   这里改成：对手两列一行（2 人房单人房占整行）、自己整行放最后、倒计时/结算条/轮次提示走正常文档流。 */
+@media (max-width: 720px) {
+  .table:not(.table--menu) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    align-items: start;
+    gap: 10px 8px;
+    padding: 14px 8px 10px;
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+  }
+  .table:not(.table--menu) .seat {
+    position: static;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    transform: none;
+    min-width: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+  }
+  .table:not(.table--menu) .seat-inner {
+    width: 100%;
+    gap: 5px;
+  }
+  /* 覆盖「≤470px 时顶部座位横排」的旧规则：网格里对手座位一律面板在上、出牌区在下 */
+  .table:not(.table--menu) .seat:not(.seat-bottom) .seat-inner {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+  }
+  .table:not(.table--menu) .seat-inner .player-panel {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  /* 自己（下方）整行、排在最后；面板与出牌区左右并排，节省纵向空间 */
+  .table:not(.table--menu) .seat-bottom {
+    grid-column: 1 / -1;
+    order: 90;
+  }
+  .table:not(.table--menu) .seat-bottom .seat-inner {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+  }
+  /* 自己的面板在上、出牌区在下（DOM 顺序反过来，用 order 调整） */
+  .table:not(.table--menu) .seat-bottom .player-panel {
+    order: 1;
+    width: 100%;
+    flex: 0 0 auto;
+  }
+  .table:not(.table--menu) .seat-bottom .play-area {
+    order: 2;
+    max-width: 100%;
+    min-height: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  /* 2 人房只有一个对手：占满整行 */
+  .table--seats-2:not(.table--menu) .seat:not(.seat-bottom) {
+    grid-column: 1 / -1;
+  }
+  /* 对手出牌区：空时不占位（覆盖旧版"左右座位隐藏出牌区"的规则），有牌时在面板下方换行显示 */
+  .table:not(.table--menu) .seat:not(.seat-bottom) .play-area {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 100%;
+    min-height: 0;
+    gap: 4px;
+  }
+  .table:not(.table--menu) .seat:not(.seat-bottom) .play-area:empty {
+    display: none;
+  }
+  .table:not(.table--menu) .play-area .mini-card,
+  .table:not(.table--menu) .play-area .mini-slot,
+  .table:not(.table--menu) .play-area .mini-slot-full,
+  .table:not(.table--menu) .play-area:empty::after {
+    width: 36px;
+    height: 46px;
+  }
+  /* 中央倒计时 / 结算面板：不再悬浮在牌桌正中，单独一行 */
+  .table:not(.table--menu) .center-panel,
+  .table:not(.table--menu) .center-panel--matching {
+    position: static;
+    transform: none;
+    width: 100%;
+    min-width: 0;
+    grid-column: 1 / -1;
+    order: 100;
+  }
+  .table:not(.table--menu) .center-box {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .table:not(.table--menu) .resolve-panel {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .table:not(.table--menu) .center-panel .countdown {
+    width: 54px;
+    height: 54px;
+  }
+  .table:not(.table--menu) .center-panel .cd-num {
+    font-size: 20px;
+  }
+  /* 轮次提示条也走正常文档流 */
+  .table:not(.table--menu) .round-notice {
+    position: static;
+    transform: none;
+    grid-column: 1 / -1;
+    order: 95;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+/* ===== 手机竖屏（≤600px）细节：座位字号/标签/手牌收紧，保证两列装得下 ===== */
+@media (max-width: 600px) {
+  .table:not(.table--menu) .seat .tag-row {
+    gap: 3px;
+    justify-content: center;
+  }
+  .table:not(.table--menu) .seat .role-tag,
+  .table:not(.table--menu) .seat .identity-tag {
+    padding: 1px 6px;
+    font-size: 10px;
+    line-height: 1.4;
+  }
+  .table:not(.table--menu) .seat .handcount {
+    white-space: normal;
+    line-height: 1.35;
+  }
+  .table:not(.table--menu) .seat .seat-status {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 3px;
+  }
+  .table:not(.table--menu) .seat .cycle-tag,
+  .table:not(.table--menu) .seat .status-tag {
+    font-size: 9px;
+    padding: 1px 5px;
+  }
+  .hand-area {
+    padding: 10px 10px;
+    border-radius: 13px;
+  }
+  .hand-label {
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
+  .hand-list {
+    gap: 8px;
+    max-height: 164px;
+    padding: 8px 4px 6px;
+  }
+  .card {
+    position: relative;
+    width: 92px;
+    height: 120px;
+    padding: 5px;
+    border-radius: 10px;
+    gap: 2px;
+  }
+  .card-cost {
+    top: 4px;
+    left: 4px;
+    padding: 0 5px;
+    font-size: 10px;
+  }
+  .card-emoji {
+    font-size: 26px;
+  }
+  .card-name {
+    font-size: 13px;
+  }
+  .card-desc {
+    font-size: 10px;
+    line-height: 1.2;
+  }
+}
+
+/* ===== 超窄屏（≤360px，如 320px 老机型）：手牌再收一号，保证一行三张不被裁切 ===== */
+@media (max-width: 360px) {
+  .hand-area {
+    padding: 8px 8px;
+  }
+  .hand-list {
+    gap: 6px;
+    padding: 8px 2px 6px;
+  }
+  .card {
+    width: 84px;
+    height: 114px;
+    padding: 4px;
+  }
+  .card-emoji {
+    font-size: 22px;
+  }
+  .card-name {
+    font-size: 12px;
+  }
+  .card-desc {
+    font-size: 9px;
+    line-height: 1.18;
+  }
+}
